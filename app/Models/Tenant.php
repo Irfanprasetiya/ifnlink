@@ -69,7 +69,7 @@ class Tenant extends Model
 
     public function daftarBanks()
     {
-        return $this->hasMany(DaftarBank::class, 'tenant_id', 'id_tenant');
+        return $this->hasMany(Bank::class, 'tenant_id', 'id_tenant');
     }
 
     public function produks()
