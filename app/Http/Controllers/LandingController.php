@@ -8,9 +8,7 @@ class LandingController extends Controller
 {
     public function index()
     {
-        $plans = Plan::where('is_active', true)
-            ->orderBy('harga', 'asc')
-            ->get();
+        $plans = Plan::where('is_active', true)->orderBy('harga', 'asc')->get();
 
         // Ganti dari 'landing.index' ke 'index' atau 'view.index'
         return view('index', compact('plans'));

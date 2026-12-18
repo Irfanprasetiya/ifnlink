@@ -3,53 +3,90 @@
 namespace App\Http\Controllers\Developer;
 
 use App\Http\Controllers\Controller;
-use App\Models\Tenant;
 use App\Models\Cabang;
-use App\Models\User;
+use App\Models\Pembayaran;
 use App\Models\Pengeluaran;
+use App\Models\Tenant;
 use App\Models\TransaksiBank;
+use App\Models\User;
 use Illuminate\Http\Request;
 
 class DevDashboardController extends Controller
 {
     public function index()
     {
-        $range = now()->startOfMonth();
+        $awalBulan = now()->startOfMonth();
+        $hariIni = today();
 
-        // Laba kotor global
-        $semuaTrx = TransaksiBank::with('jenis_transaksi')
-            ->where('waktu_transaksi', '>=', $range)
-            ->whereHas('bank', fn($q) => $q->whereRaw('LOWER(nama_bank) != "kas"'))
-            ->get();
+        // 1. Pendapatan SaaS (Langganan Lunas via Midtrans)
+        $pendapatanBulanIni = Pembayaran::where('status', 'confirmed')
+            ->whereRaw('COALESCE(tanggal_konfirmasi, created_at) >= ?', [$awalBulan])
+            ->sum('jumlah');
 
-        $totalLabaSistem = 0;
-        foreach ($semuaTrx as $trx) {
-            $jenis = strtolower($trx->jenis_transaksi->nama_transaksi ?? '');
-            $nominal = $trx->nominal ?? 0;
-            $bayar = $trx->bayar ?? 0;
+        $totalPendapatanSaas = Pembayaran::where('status', 'confirmed')
+            ->sum('jumlah');
 
-            if ($jenis === 'tarik tunai') {
-                $totalLabaSistem += ($nominal - $bayar);
-            } elseif ($jenis === 'transfer') {
-                $totalLabaSistem += ($bayar - $nominal);
-            } elseif ($jenis === 'numpang transfer') {
-                $totalLabaSistem += $bayar;
-            }
-        }
+        $pembayaranLunasBulanIni = Pembayaran::where('status', 'confirmed')
+            ->whereRaw('COALESCE(tanggal_konfirmasi, created_at) >= ?', [$awalBulan])
+            ->count();
 
-        // ✅ Volume transaksi dari database (bulan ini)
-        $volumeTransaksi = TransaksiBank::where('waktu_transaksi', '>=', $range)
+        // 2. Laba Kotor & Volume Transaksi Agen Bulan Ini (hemat memori dengan chunk)
+        $totalLabaAgen = 0;
+        TransaksiBank::with('jenis_transaksi')
+            ->where('waktu_transaksi', '>=', $awalBulan)
+            ->whereHas('bank', fn($q) => $q->whereRaw("LOWER(nama_bank) != 'kas'"))
+            ->chunk(500, function ($rows) use (&$totalLabaAgen) {
+                foreach ($rows as $trx) {
+                    $jenis = strtolower($trx->jenis_transaksi->nama_transaksi ?? '');
+                    $nominal = $trx->nominal ?? 0;
+                    $bayar = $trx->bayar ?? 0;
+
+                    if ($jenis === 'tarik tunai') {
+                        $totalLabaAgen += ($nominal - $bayar);
+                    } elseif ($jenis === 'transfer') {
+                        $totalLabaAgen += ($bayar - $nominal);
+                    } elseif ($jenis === 'numpang transfer') {
+                        $totalLabaAgen += $bayar;
+                    }
+                }
+            });
+
+        $volumeTransaksi = TransaksiBank::where('waktu_transaksi', '>=', $awalBulan)
             ->whereHas('jenis_transaksi', fn($q) => $q->whereIn('nama_transaksi', ['Transfer', 'Tarik Tunai', 'Numpang Transfer']))
             ->count();
 
-        // Stats
+        // 3. Hitung Status Agen Selaras dengan Standar endOfDay()
+        $activeAgen = Tenant::where('status_langganan', 'active')
+            ->where(function ($q) use ($hariIni) {
+                $q->whereNull('tanggal_berakhir')
+                    ->orWhereDate('tanggal_berakhir', '>=', $hariIni);
+            })
+            ->count();
+
+        $expiredAgen = Tenant::where(function ($q) use ($hariIni) {
+            $q->where('status_langganan', 'expired')
+                ->orWhere(function ($sub) use ($hariIni) {
+                    $sub->where('status_langganan', 'active')
+                        ->whereNotNull('tanggal_berakhir')
+                        ->whereDate('tanggal_berakhir', '<', $hariIni);
+                });
+        })->count();
+
+        $trialAgen = Tenant::where('status_langganan', 'trial')->count();
+        $pendingAgen = Tenant::where('status_langganan', 'pending')->count();
+
+        // 4. Ringkasan Statistik
         $stats = [
-            'omzet_global' => $totalLabaSistem,
+            'pendapatan_bulan_ini' => $pendapatanBulanIni,
+            'total_pendapatan_saas' => $totalPendapatanSaas,
+            'pembayaran_lunas_bulan_ini' => $pembayaranLunasBulanIni,
+            'omzet_global' => $totalLabaAgen,
             'volume_transaksi' => $volumeTransaksi,
             'total_agen' => Tenant::count(),
-            'active_agen' => Tenant::where('status_langganan', 'active')->count(),
-            'trial_agen' => Tenant::where('status_langganan', 'trial')->count(),
-            'expired_agen' => Tenant::where('status_langganan', 'expired')->count(),
+            'active_agen' => $activeAgen,
+            'trial_agen' => $trialAgen,
+            'pending_agen' => $pendingAgen,
+            'expired_agen' => $expiredAgen,
             'total_cabang' => Cabang::count(),
             'total_users' => User::count(),
             'total_transaksi' => TransaksiBank::count(),
@@ -59,7 +96,7 @@ class DevDashboardController extends Controller
                 ->count(),
         ];
 
-        // Agen terbaru
+        // 5. Agen Terbaru
         $agen_terbaru = Tenant::with('plan')
             ->orderBy('created_at', 'desc')
             ->take(10)

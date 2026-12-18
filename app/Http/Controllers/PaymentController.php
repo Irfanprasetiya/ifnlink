@@ -2,21 +2,26 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Pembayaran;
 use App\Models\Plan;
 use App\Models\Tenant;
-use App\Models\Pembayaran;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Midtrans\Config;
 use Midtrans\Snap;
-use Midtrans\Notification;
-use Illuminate\Support\Str;
+use Midtrans\Transaction;
 
 class PaymentController extends Controller
 {
     public function __construct()
     {
         Config::$serverKey = config('midtrans.server_key');
-        Config::$isProduction = config('midtrans.is_production');
+        Config::$isProduction = (bool) config('midtrans.is_production');
         Config::$isSanitized = true;
         Config::$is3ds = true;
     }
@@ -30,98 +35,146 @@ class PaymentController extends Controller
     }
 
     /**
-     * ✅ FIX 1: Cek apakah tenant sudah bayar dalam 30 hari terakhir
-     * Return record pembayaran kalau sudah ada, null kalau belum
+     * Cek apakah tenant sudah bayar dalam 30 hari terakhir
      */
     private function getPembayaranAktif($tenantId)
     {
         return Pembayaran::where('tenant_id', $tenantId)
             ->where('status', 'confirmed')
-            ->where('metode', '!=', 'qris_manual') // exclude QRIS manual
             ->where('tanggal_konfirmasi', '>=', now()->subDays(30))
             ->latest('tanggal_konfirmasi')
             ->first();
+    }
+
+    /**
+     * Hitung tanggal berakhir baru (sisa hari tidak hangus jika perpanjang paket sama, aktif sampai 23:59:59)
+     */
+    private function hitungTanggalBerakhirBaru(Tenant $tenant, $newPlanId, ?Plan $plan = null)
+    {
+        $endSaatIni = $tenant->tanggal_berakhir
+            ? Carbon::parse($tenant->tanggal_berakhir)->endOfDay()
+            : null;
+
+        $masihAktifPaketSama = $tenant->status_langganan === 'active'
+            && $tenant->plan_id == $newPlanId
+            && $endSaatIni
+            && $endSaatIni->isFuture();
+
+        $baseDate = $masihAktifPaketSama ? $endSaatIni->copy() : now();
+        $durasiHari = (int) ($plan?->durasi_hari ?? 30);
+
+        return $baseDate->addDays($durasiHari)->endOfDay();
+    }
+
+    /**
+     * Aktifkan langganan tenant secara aman (mendukung max_user nullable maupun NOT NULL)
+     */
+    private function activateTenantPlan(Tenant $tenant, ?int $newPlanId, ?Plan $plan): void
+    {
+        $durasiPlan = (int) ($plan?->durasi_hari ?? 30);
+        $ambangAktif = max(1, $durasiPlan - 5);
+
+        $sudahAktif = $tenant->status_langganan === 'active'
+            && $tenant->plan_id == $newPlanId
+            && $tenant->tanggal_berakhir
+            && Carbon::parse($tenant->tanggal_berakhir)->endOfDay()->gt(now()->addDays($ambangAktif));
+
+        if ($sudahAktif) {
+            return;
+        }
+
+        $maxUserCol = collect(Schema::getColumns('tenants'))->firstWhere('name', 'max_user');
+        $allowNullMaxUser = $maxUserCol['nullable'] ?? false;
+
+        $resolvedMaxUser = $plan
+            ? ($plan->max_user ?? ($allowNullMaxUser ? null : 0))
+            : $tenant->max_user;
+
+        $updatePayload = [
+            'status_langganan' => 'active',
+            'plan_id' => $newPlanId ?? $tenant->plan_id,
+            'tanggal_berakhir' => $this->hitungTanggalBerakhirBaru($tenant, $newPlanId, $plan),
+            'max_user' => $resolvedMaxUser,
+        ];
+
+        if (Schema::hasColumn('tenants', 'max_cabang')) {
+            $updatePayload['max_cabang'] = $plan ? $plan->max_cabang : $tenant->max_cabang;
+        }
+
+        $tenant->update($updatePayload);
     }
 
     // Halaman Checkout (sebelum bayar)
     public function checkout($planId)
     {
         $plan = Plan::findOrFail($planId);
-        $tenantId = session('pending_tenant_id');
 
-        if (!$tenantId && auth()->check()) {
-            $tenant = auth()->user()->tenant;
-            if ($tenant) {
-                $tenantId = $tenant->id_tenant;
-                session(['pending_tenant_id' => $tenantId]);
-            }
+        if (!$plan->is_active || $plan->harga <= 0) {
+            return redirect()->route('landing.pricing')
+                ->with('error', 'Paket yang dipilih tidak tersedia untuk pembayaran online.');
         }
 
-        if (!$tenantId) {
-            return redirect()->route('register')
-                ->with('error', 'Tidak ada pembayaran yang perlu diselesaikan.');
-        }
-
-        $tenant = Tenant::find($tenantId);
+        $tenant = auth()->user()?->tenant;
 
         if (!$tenant) {
-            return redirect()->route('register')->with('error', 'Tenant tidak ditemukan.');
+            return redirect()->route('landing.pricing')
+                ->with('error', 'Akun tidak terhubung dengan data toko.');
         }
 
-        // ✅ FIX 2: Cek apakah sudah bayar & masih aktif
+        session(['pending_tenant_id' => $tenant->id_tenant]);
+
+        $isUpgrade = $tenant->plan_id != $planId;
         $sudahBayar = $tenant->status_langganan === 'active';
-        $pembayaranAktif = $this->getPembayaranAktif($tenantId);
+        $pembayaranAktif = $this->getPembayaranAktif($tenant->id_tenant);
 
-        if ($pembayaranAktif && $sudahBayar && $tenant->tanggal_berakhir && $tenant->tanggal_berakhir > now()) {
-            \Log::info('Checkout blocked - Already paid', [
-                'tenant_id' => $tenantId,
-                'last_order_id' => $pembayaranAktif->order_id,
-                'paid_at' => $pembayaranAktif->tanggal_konfirmasi,
-                'status' => $tenant->status_langganan,
-            ]);
-
+        if (!$isUpgrade && $pembayaranAktif && $sudahBayar && $tenant->tanggal_berakhir && Carbon::parse($tenant->tanggal_berakhir)->endOfDay()->gt(now()->addDays(7))) {
             return redirect()->route('status.langganan')
                 ->with('success', 'Pembayaran Anda sudah selesai. Akun aktif sampai '
-                    . $tenant->tanggal_berakhir->format('d M Y'));
+                    . Carbon::parse($tenant->tanggal_berakhir)->locale('id')->translatedFormat('d F Y'));
         }
 
-        // ✅ FIX 2b: Cek apakah status butuh pembayaran
-        $statusButuhBayar = in_array($tenant->status_langganan, ['pending', 'expired', 'trial', 'suspended']);
-        $isUpgrade = $tenant->plan_id != $planId;
-        $isPerpanjang = $tenant->plan_id == $planId;
-
-        if (!$statusButuhBayar && !$isUpgrade && !$isPerpanjang) {
-            \Log::info('Checkout blocked - No payment needed', [
-                'tenant_id' => $tenantId,
-                'status' => $tenant->status_langganan,
-                'is_upgrade' => $isUpgrade,
-            ]);
-
-            return redirect()->route('status.langganan')
-                ->with('info', 'Pembayaran Anda sudah selesai. Tidak perlu checkout lagi.');
-        }
-
-        // ✅ FIX 3: Cek existing payment — filter by metode midtrans
-        // ✅ FIX 3: Cek existing payment — filter semua metode
-        $existingPayment = Pembayaran::where('tenant_id', $tenantId)
+        $existingPayment = Pembayaran::where('tenant_id', $tenant->id_tenant)
             ->where('status', 'pending')
-            ->whereIn('metode', ['midtrans', 'qris_manual'])
             ->latest()
             ->first();
 
         if ($existingPayment && $existingPayment->order_id) {
-            $orderId = $existingPayment->order_id;
-        } else {
-            // ✅ Jangan bikin record di sini — record dibuat saat user pilih metode
-            $orderId = null;
+            try {
+                $midtransStatus = Transaction::status($existingPayment->order_id);
+                $txStatus = $midtransStatus->transaction_status ?? 'pending';
+                $fraudStatus = $midtransStatus->fraud_status ?? null;
+
+                if (in_array($txStatus, ['settlement', 'capture']) && $fraudStatus !== 'deny') {
+                    return redirect()->route('payment.finish', ['order_id' => $existingPayment->order_id]);
+                }
+
+                if (in_array($txStatus, ['expire', 'cancel', 'deny', 'failure'])) {
+                    $existingPayment->update([
+                        'status' => $txStatus === 'expire' ? 'expired' : 'cancelled',
+                        'keterangan' => 'Pembayaran ' . $txStatus . ' - Order: ' . $existingPayment->order_id,
+                    ]);
+                    $existingPayment = null;
+                }
+            } catch (\Exception $e) {
+                // Jika 404 (user baru buka popup belum pilih metode), biarkan tetap pending
+            }
+        }
+
+        $orderId = ($existingPayment && $existingPayment->order_id && $existingPayment->plan_id == $planId)
+            ? $existingPayment->order_id
+            : null;
+
+        $existingToken = null;
+        if ($orderId) {
+            $existingToken = ($existingPayment->snap_token ?? null)
+                ?: (session('pending_order_id') === $orderId ? session('pending_snap_token') : null);
         }
 
         session([
             'upgrade_plan_id' => $planId,
             'pending_order_id' => $orderId,
+            'pending_snap_token' => $existingToken,
         ]);
-
-        $existingToken = session('pending_snap_token');
 
         return view('payment.checkout', compact('plan', 'tenant', 'existingToken', 'orderId'));
     }
@@ -129,216 +182,60 @@ class PaymentController extends Controller
     // Generate Snap Token
     public function pay(Request $request)
     {
-        $plan = Plan::findOrFail($request->plan_id);
-        $tenantId = session('pending_tenant_id');
+        $request->validate([
+            'plan_id' => 'required|exists:plans,id',
+        ]);
 
-        if (!$tenantId) {
-            return redirect()->route('register')->with('error', 'Sesi pendaftaran habis.');
+        $plan = Plan::findOrFail($request->plan_id);
+
+        if (!$plan->is_active || $plan->harga <= 0) {
+            return redirect()->route('landing.pricing')
+                ->with('error', 'Paket yang dipilih tidak tersedia untuk pembayaran online.');
         }
 
-        $tenant = Tenant::findOrFail($tenantId);
+        $tenant = auth()->user()?->tenant;
 
-        // ✅ FIX 4: Cek sudah bayar dalam 30 hari terakhir
-        $pembayaranAktif = $this->getPembayaranAktif($tenantId);
+        if (!$tenant) {
+            return redirect()->route('landing.pricing')
+                ->with('error', 'Akun tidak terhubung dengan data toko.');
+        }
 
-        if ($pembayaranAktif) {
-            \Log::info('Pay blocked - Already paid', [
-                'tenant_id' => $tenantId,
-                'last_order_id' => $pembayaranAktif->order_id,
-            ]);
+        $isUpgrade = $tenant->plan_id != $plan->id;
 
+        $pembayaranAktif = $this->getPembayaranAktif($tenant->id_tenant);
+        if (!$isUpgrade && $pembayaranAktif && $tenant->status_langganan === 'active' && $tenant->tanggal_berakhir && Carbon::parse($tenant->tanggal_berakhir)->endOfDay()->gt(now()->addDays(7))) {
             return redirect()->route('status.langganan')
                 ->with('success', 'Pembayaran Anda sudah selesai.');
         }
 
-        // ✅ FIX 5: Batalkan SEMUA pending SEBELUM bikin baru
-        $cancelledPayments = Pembayaran::where('tenant_id', $tenantId)
+        $cancelledPayments = Pembayaran::where('tenant_id', $tenant->id_tenant)
             ->where('status', 'pending')
-            ->where('metode', 'midtrans')
             ->get();
 
         foreach ($cancelledPayments as $cancelled) {
+            try {
+                Transaction::cancel($cancelled->order_id);
+            } catch (\Exception $e) {
+                // Abaikan jika transaksi di Midtrans belum dipilih metodenya / sudah kedaluwarsa
+            }
+
             $cancelled->update([
                 'status' => 'cancelled',
                 'keterangan' => 'Dibatalkan - Order baru dibuat. Order lama: ' . $cancelled->order_id,
             ]);
-
-            \Log::info('Pending payment cancelled:', [
-                'order_id' => $cancelled->order_id,
-                'tenant_id' => $tenantId,
-            ]);
         }
 
-        // Cek apakah ini permintaan "Ganti Metode"
-        $isNewPayment = $request->input('new_payment', false) || $request->input('ganti_metode', false);
-
-        $orderId = session('pending_order_id')
-            ?? $request->order_id
-            ?? $request->input('order_id')
-            ?? null;
-
-        if ($isNewPayment) {
-            session()->forget('pending_snap_token');
-            $orderId = $this->generateOrderId($tenantId);
-            session(['pending_order_id' => $orderId]);
-
-            \Log::info('Ganti Metode - Membuat order_id baru:', [
-                'new_order_id' => $orderId,
-                'tenant_id' => $tenantId,
-            ]);
-        }
-
-        if (!$orderId) {
-            $orderId = $this->generateOrderId($tenantId);
-        }
-
-        \Log::info('Pay Method - Order ID:', [
-            'order_id' => $orderId,
-            'is_new_payment' => $isNewPayment,
-            'tenant_id' => $tenantId
-        ]);
-
-        $pembayaran = Pembayaran::where('order_id', $orderId)->first();
-
-        if (!$pembayaran) {
-            $pembayaran = Pembayaran::create([
-                'tenant_id' => $tenantId,
-                'plan_id' => $plan->id,
-                'order_id' => $orderId,
-                'jumlah' => $plan->harga,
-                'status' => 'pending',
-                'metode' => 'midtrans',
-                'keterangan' => 'Menunggu pembayaran - ' . $plan->nama_paket,
-            ]);
-        } else {
-            $pembayaran->update([
-                'plan_id' => $plan->id,
-                'jumlah' => $plan->harga,
-                'status' => 'pending',
-                'keterangan' => 'Menunggu pembayaran - ' . $plan->nama_paket,
-            ]);
-        }
-
-        $params = [
-            'transaction_details' => [
-                'order_id' => $orderId,
-                'gross_amount' => (int) $plan->harga,
-            ],
-            'item_details' => [
-                [
-                    'id' => $plan->id,
-                    'price' => (int) $plan->harga,
-                    'quantity' => 1,
-                    'name' => 'Langganan ' . $plan->nama_paket,
-                ],
-            ],
-            'customer_details' => [
-                'first_name' => $tenant->nama_pemilik,
-                'email' => $tenant->email,
-                'phone' => $tenant->no_hp ?? '',
-            ],
-        ];
-
-        try {
-            $snapToken = Snap::getSnapToken($params);
-
-            session([
-                'pending_order_id' => $orderId,
-                'pending_snap_token' => $snapToken,
-                'upgrade_plan_id' => $plan->id,
-            ]);
-
-            return view('payment.pay', compact('snapToken', 'plan', 'tenant', 'orderId'));
-        } catch (\Exception $e) {
-            \Log::error('Midtrans Error: ' . $e->getMessage());
-
-            if (str_contains($e->getMessage(), 'order_id sudah digunakan')) {
-                Pembayaran::where('tenant_id', $tenantId)
-                    ->where('status', 'pending')
-                    ->update([
-                        'status' => 'cancelled',
-                        'keterangan' => 'Dibatalkan - Order ID sudah digunakan di Midtrans',
-                    ]);
-
-                $newOrderId = $this->generateOrderId($tenantId);
-                session(['pending_order_id' => $newOrderId]);
-
-                Pembayaran::create([
-                    'tenant_id' => $tenantId,
-                    'plan_id' => $plan->id,
-                    'order_id' => $newOrderId,
-                    'jumlah' => $plan->harga,
-                    'status' => 'pending',
-                    'metode' => 'midtrans',
-                    'keterangan' => 'Menunggu pembayaran - ' . $plan->nama_paket,
-                ]);
-
-                $params['transaction_details']['order_id'] = $newOrderId;
-
-                try {
-                    $snapToken = Snap::getSnapToken($params);
-
-                    session([
-                        'pending_order_id' => $newOrderId,
-                        'pending_snap_token' => $snapToken,
-                        'upgrade_plan_id' => $plan->id,
-                    ]);
-
-                    return view('payment.pay', compact('snapToken', 'plan', 'tenant', 'orderId'));
-                } catch (\Exception $e2) {
-                    return back()->with('error', 'Gagal membuat transaksi: ' . $e2->getMessage());
-                }
-            }
-
-            return back()->with('error', 'Gagal membuat transaksi: ' . $e->getMessage());
-        }
-    }
-
-    public function payAgain()
-    {
-        $tenant = auth()->user()->tenant;
-
-        if (!$tenant || $tenant->status_langganan === 'active') {
-            return redirect()->route('dashboard');
-        }
-
-        $plan = $tenant->plan;
-
-        if (!$plan) {
-            return back()->with('error', 'Paket langganan tidak ditemukan.');
-        }
-
-        // ✅ FIX 6: Cek sudah bayar dalam 30 hari terakhir
-        $pembayaranAktif = $this->getPembayaranAktif($tenant->id_tenant);
-
-        if ($pembayaranAktif) {
-            return redirect()->route('status.langganan')
-                ->with('success', 'Pembayaran Anda sudah selesai.');
-        }
-
-        // Batalkan pending
-        $cancelledPayments = Pembayaran::where('tenant_id', $tenant->id_tenant)
-            ->where('status', 'pending')
-            ->where('metode', 'midtrans')
-            ->get();
-
-        foreach ($cancelledPayments as $cancelled) {
-            $cancelled->update([
-                'status' => 'cancelled',
-                'keterangan' => 'Dibatalkan - Pembayaran ulang. Order lama: ' . $cancelled->order_id,
-            ]);
-        }
-
+        session()->forget('pending_snap_token');
         $orderId = $this->generateOrderId($tenant->id_tenant);
 
-        Pembayaran::create([
+        $pembayaran = Pembayaran::create([
             'tenant_id' => $tenant->id_tenant,
             'plan_id' => $plan->id,
             'order_id' => $orderId,
             'jumlah' => $plan->harga,
             'status' => 'pending',
             'metode' => 'midtrans',
-            'keterangan' => 'Pembayaran ulang - ' . $plan->nama_paket,
+            'keterangan' => 'Menunggu pembayaran - ' . $plan->nama_paket,
         ]);
 
         $params = [
@@ -364,7 +261,12 @@ class PaymentController extends Controller
         try {
             $snapToken = Snap::getSnapToken($params);
 
+            if (Schema::hasColumn('pembayarans', 'snap_token')) {
+                $pembayaran->forceFill(['snap_token' => $snapToken])->save();
+            }
+
             session([
+                'pending_tenant_id' => $tenant->id_tenant,
                 'pending_order_id' => $orderId,
                 'pending_snap_token' => $snapToken,
                 'upgrade_plan_id' => $plan->id,
@@ -372,23 +274,25 @@ class PaymentController extends Controller
 
             return view('payment.pay', compact('snapToken', 'plan', 'tenant', 'orderId'));
         } catch (\Exception $e) {
-            return back()->with('error', 'Gagal membuat transaksi: ' . $e->getMessage());
+            $pembayaran->update([
+                'status' => 'cancelled',
+                'keterangan' => 'Gagal membuat Snap Token Midtrans',
+            ]);
+
+            Log::error('Midtrans Error: ' . $e->getMessage());
+            return back()->with('error', 'Gagal menghubungkan ke layanan pembayaran. Silakan coba lagi.');
         }
     }
 
     /**
-     * NOTIFICATION - Update dengan transaction_id
+     * NOTIFICATION (Webhook Midtrans)
      */
     public function notification(Request $request)
     {
         try {
             $payload = $request->all();
+            Log::info('Midtrans Notification:', $payload);
 
-            \Log::info('Midtrans Notification:', $payload);
-
-            // ============================================
-            // ✅ 1. AMBIL DATA DARI PAYLOAD
-            // ============================================
             $orderId = $payload['order_id'] ?? null;
             $transactionId = $payload['transaction_id'] ?? $orderId;
             $statusCode = $payload['status_code'] ?? null;
@@ -401,20 +305,14 @@ class PaymentController extends Controller
             $vaNumber = $payload['va_numbers'][0]['va_number'] ?? null;
             $bank = $payload['va_numbers'][0]['bank'] ?? $payload['bank'] ?? null;
 
-            // ============================================
-            // ✅ 2. VALIDASI ORDER ID
-            // ============================================
-            if (!$orderId) {
-                \Log::warning('Notification missing order_id', $payload);
+            if (!$orderId || !$statusCode || !$grossAmount || !$signatureKey) {
+                Log::warning('Notification missing required security fields', $payload);
                 return response()->json(['status' => 'invalid payload'], 400);
             }
 
-            // ============================================
-            // ✅ 3. VERIFIKASI MERCHANT ID
-            // ============================================
             $expectedMerchantId = config('midtrans.merchant_id');
             if ($expectedMerchantId && $merchantId && $merchantId !== $expectedMerchantId) {
-                \Log::warning('Invalid merchant_id', [
+                Log::warning('Invalid merchant_id', [
                     'order_id' => $orderId,
                     'received' => $merchantId,
                     'expected' => $expectedMerchantId,
@@ -422,277 +320,252 @@ class PaymentController extends Controller
                 return response()->json(['status' => 'invalid merchant'], 403);
             }
 
-            // ============================================
-            // ✅ 4. VERIFIKASI SIGNATURE
-            // ============================================
-            if ($signatureKey && $statusCode && $grossAmount) {
-                $serverKey = config('midtrans.server_key');
-                $expectedSignature = hash('sha512', $orderId . $statusCode . $grossAmount . $serverKey);
+            $serverKey = config('midtrans.server_key');
+            $expectedSignature = hash('sha512', $orderId . $statusCode . $grossAmount . $serverKey);
 
-                if (!hash_equals($expectedSignature, $signatureKey)) {
-                    \Log::warning('Invalid signature', [
-                        'order_id' => $orderId,
-                        'status_code' => $statusCode,
-                        'gross_amount' => $grossAmount,
-                    ]);
-                    return response()->json(['status' => 'invalid signature'], 403);
-                }
-            }
-
-            // ============================================
-            // ✅ 5. CARI PEMBAYARAN
-            // ============================================
-            $pembayaran = Pembayaran::where('order_id', $orderId)->first();
-
-            if (!$pembayaran) {
-                \Log::warning('Payment not found', ['order_id' => $orderId]);
-                return response()->json(['status' => 'payment not found'], 404);
-            }
-
-            // ============================================
-            // ✅ 6. IDEMPOTENT — CEK DUPLIKAT TRANSAKSI
-            // ============================================
-            // Kalau sudah confirmed & transaction_id sama → skip proses
-            if (
-                $pembayaran->status === 'confirmed'
-                && $pembayaran->transaction_id
-                && $pembayaran->transaction_id === $transactionId
-            ) {
-                \Log::info('Notification already processed, skip:', [
+            if (!hash_equals($expectedSignature, (string) $signatureKey)) {
+                Log::warning('Invalid signature', [
                     'order_id' => $orderId,
-                    'transaction_id' => $transactionId,
+                    'status_code' => $statusCode,
+                    'gross_amount' => $grossAmount,
                 ]);
-                return response()->json(['status' => 'already processed']);
+                return response()->json(['status' => 'invalid signature'], 403);
             }
 
-            $tenant = Tenant::find($pembayaran->tenant_id);
+            return DB::transaction(function () use ($orderId, $transactionId, $grossAmount, $transactionStatus, $paymentType, $fraudStatus, $vaNumber, $bank) {
+                $pembayaran = Pembayaran::where('order_id', $orderId)
+                    ->lockForUpdate()
+                    ->first();
 
-            // ============================================
-            // ✅ 7. HANDLE BERDASARKAN STATUS
-            // ============================================
-            if (in_array($transactionStatus, ['settlement', 'capture'])) {
-
-                // ✅ Cek fraud_status untuk kartu kredit
-                if ($fraudStatus === 'deny') {
-                    \Log::warning('Payment denied by fraud detection', [
-                        'order_id' => $orderId,
-                        'fraud_status' => $fraudStatus,
-                    ]);
-
-                    $pembayaran->update([
-                        'transaction_id' => $transactionId,
-                        'status' => 'cancelled',
-                        'metode' => $paymentType,
-                        'keterangan' => 'Ditolak oleh fraud detection | Order: ' . $orderId,
-                    ]);
-
-                    return response()->json(['status' => 'success']);
+                if (!$pembayaran) {
+                    Log::warning('Payment not found', ['order_id' => $orderId]);
+                    return response()->json(['status' => 'payment not found'], 404);
                 }
 
-                // ============================================
-                // ✅ Update Tenant (skip kalau sudah aktif)
-                // ============================================
-                if ($tenant) {
-                    $newPlanId = $pembayaran->plan_id
-                        ?? session('upgrade_plan_id')
-                        ?? $this->getPlanIdFromAmount($grossAmount);
+                if ((int) round((float) $grossAmount) !== (int) $pembayaran->jumlah) {
+                    Log::warning('Gross amount mismatch', [
+                        'order_id' => $orderId,
+                        'expected' => $pembayaran->jumlah,
+                        'received' => $grossAmount,
+                    ]);
+                    return response()->json(['status' => 'invalid amount'], 400);
+                }
 
-                    $sudahAktif = $tenant->status_langganan === 'active'
-                        && $tenant->plan_id == $newPlanId
-                        && $tenant->tanggal_berakhir
-                        && $tenant->tanggal_berakhir > now()->addDays(25);
+                if ($pembayaran->status === 'confirmed') {
+                    Log::info('Notification already processed, skip:', [
+                        'order_id' => $orderId,
+                        'transaction_id' => $transactionId,
+                    ]);
+                    return response()->json(['status' => 'already processed']);
+                }
 
-                    if ($sudahAktif) {
-                        \Log::info('Tenant sudah aktif, skip update:', [
-                            'tenant_id' => $tenant->id_tenant,
-                            'order_id' => $orderId,
+                $tenant = Tenant::lockForUpdate()->find($pembayaran->tenant_id);
+
+                if (in_array($transactionStatus, ['settlement', 'capture'])) {
+                    if ($fraudStatus === 'deny') {
+                        $pembayaran->update([
+                            'transaction_id' => $transactionId,
+                            'status' => 'cancelled',
+                            'metode' => $paymentType,
+                            'keterangan' => 'Ditolak oleh fraud detection | Order: ' . $orderId,
                         ]);
-                    } else {
-                        $tenant->update([
-                            'status_langganan' => 'active',
-                            'plan_id' => $newPlanId ?? $tenant->plan_id,
-                            'tanggal_berakhir' => now()->addDays(30),
-                            'max_user' => $newPlanId ? Plan::find($newPlanId)?->max_user ?? 10 : $tenant->max_user,
-                        ]);
 
-                        \Log::info('Tenant activated via notification:', [
+                        return response()->json(['status' => 'success']);
+                    }
+
+                    if ($tenant) {
+                        $newPlanId = $pembayaran->plan_id ?? $this->getPlanIdFromAmount($grossAmount);
+                        $plan = $newPlanId ? Plan::find($newPlanId) : null;
+
+                        $this->activateTenantPlan($tenant, $newPlanId, $plan);
+
+                        Log::info('Tenant activated via notification:', [
                             'tenant_id' => $tenant->id_tenant,
                             'order_id' => $orderId,
                             'plan_id' => $newPlanId,
-                            'expired_at' => now()->addDays(30),
                         ]);
                     }
+
+                    $keterangan = 'Pembayaran berhasil';
+                    if ($bank) {
+                        $keterangan .= ' via ' . strtoupper($bank);
+                    } elseif ($paymentType) {
+                        $keterangan .= ' via ' . strtoupper($paymentType);
+                    }
+                    if ($vaNumber) {
+                        $keterangan .= ' - VA: ' . $vaNumber;
+                    }
+                    $keterangan .= ' | Order: ' . $orderId;
+
+                    $pembayaran->update([
+                        'transaction_id' => $transactionId,
+                        'status' => 'confirmed',
+                        'metode' => $paymentType,
+                        'keterangan' => $keterangan,
+                        'tanggal_bayar' => now(),
+                        'tanggal_konfirmasi' => now(),
+                    ]);
+                } elseif ($transactionStatus === 'pending') {
+                    $pembayaran->update([
+                        'transaction_id' => $transactionId,
+                        'status' => 'pending',
+                        'metode' => $paymentType,
+                        'keterangan' => 'Menunggu pembayaran - ' . strtoupper($paymentType ?? 'Midtrans') . ' | Order: ' . $orderId,
+                    ]);
+                } elseif (in_array($transactionStatus, ['expire', 'cancel', 'deny', 'failure'])) {
+                    $pembayaran->update([
+                        'transaction_id' => $transactionId,
+                        'status' => $transactionStatus === 'expire' ? 'expired' : 'cancelled',
+                        'metode' => $paymentType,
+                        'keterangan' => 'Pembayaran ' . $transactionStatus . ' - Order: ' . $orderId,
+                    ]);
                 }
 
-                // ============================================
-                // ✅ Update Pembayaran
-                // ============================================
-                $keterangan = 'Pembayaran berhasil';
-                if ($bank) {
-                    $keterangan .= ' via ' . strtoupper($bank);
-                } elseif ($paymentType) {
-                    $keterangan .= ' via ' . strtoupper($paymentType);
-                }
-                if ($vaNumber) {
-                    $keterangan .= ' - VA: ' . $vaNumber;
-                }
-                $keterangan .= ' | Order: ' . $orderId;
-
-                $pembayaran->update([
-                    'transaction_id' => $transactionId,
-                    'status' => 'confirmed',
-                    'metode' => $paymentType,
-                    'keterangan' => $keterangan,
-                    'tanggal_bayar' => now(),
-                    'tanggal_konfirmasi' => now(),
-                ]);
-
-                session()->forget([
-                    'pending_tenant_id',
-                    'pending_order_id',
-                    'upgrade_plan_id',
-                    'pending_snap_token'
-                ]);
-
-            } elseif ($transactionStatus === 'pending') {
-                // ============================================
-                // ✅ PENDING
-                // ============================================
-                $pembayaran->update([
-                    'transaction_id' => $transactionId,
-                    'status' => 'pending',
-                    'metode' => $paymentType,
-                    'keterangan' => 'Menunggu pembayaran - ' . strtoupper($paymentType ?? 'Midtrans') . ' | Order: ' . $orderId,
-                ]);
-
-            } elseif (in_array($transactionStatus, ['expire', 'cancel', 'deny', 'failure'])) {
-                // ============================================
-                // ✅ FAILED / EXPIRED / CANCELLED
-                // ============================================
-                $pembayaran->update([
-                    'transaction_id' => $transactionId,
-                    'status' => $transactionStatus === 'expire' ? 'expired' : 'cancelled',
-                    'metode' => $paymentType,
-                    'keterangan' => 'Pembayaran ' . $transactionStatus . ' - Order: ' . $orderId,
-                ]);
-
-                \Log::info('Payment ' . $transactionStatus . ':', [
-                    'order_id' => $orderId,
-                    'transaction_id' => $transactionId,
-                ]);
-
-            } else {
-                \Log::warning('Unknown transaction status:', [
-                    'order_id' => $orderId,
-                    'transaction_status' => $transactionStatus,
-                ]);
-            }
-
-            return response()->json(['status' => 'success']);
-
+                return response()->json(['status' => 'success']);
+            });
         } catch (\Exception $e) {
-            \Log::error('Notification error: ' . $e->getMessage(), [
+            Log::error('Notification error: ' . $e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
                 'payload' => $request->all(),
             ]);
 
             return response()->json([
                 'status' => 'error',
-                'message' => $e->getMessage(),
+                'message' => 'Internal server error',
             ], 500);
         }
     }
 
     /**
-     * FINISH - Update dengan transaction_id
+     * FINISH - Verifikasi langsung ke Server Midtrans
      */
     public function finish(Request $request)
     {
         try {
-            \Log::info('Finish Callback:', $request->all());
-
             $orderId = $request->input('order_id');
-            $transactionId = $request->input('transaction_id') ?? $orderId;
-            $transactionStatus = $request->input('transaction_status') ?? 'pending';
-            $paymentType = $request->input('payment_type');
+            $authTenantId = auth()->user()?->tenant_id;
 
-            $pembayaran = Pembayaran::where('order_id', $orderId)->first();
+            if (!$orderId || !$authTenantId) {
+                return redirect()->route('status.langganan')
+                    ->with('error', 'Data transaksi tidak valid.');
+            }
 
-            if ($pembayaran) {
-                $updateData = [
-                    'transaction_id' => $transactionId,
-                    'status' => $transactionStatus,
-                ];
+            $pembayaran = Pembayaran::where('order_id', $orderId)
+                ->where('tenant_id', $authTenantId)
+                ->first();
 
-                if (in_array($transactionStatus, ['settlement', 'capture', 'success'])) {
-                    $updateData['status'] = 'confirmed';
-                    $updateData['tanggal_bayar'] = now();
-                    $updateData['tanggal_konfirmasi'] = now();
-                    $updateData['keterangan'] = 'Pembayaran berhasil via ' . strtoupper($paymentType ?? 'Midtrans') . ' | Order: ' . $orderId;
-                } elseif ($transactionStatus === 'pending') {
-                    $updateData['status'] = 'pending';
-                    $updateData['keterangan'] = 'Menunggu pembayaran - ' . strtoupper($paymentType ?? 'Midtrans');
-                } else {
-                    $updateData['status'] = 'cancelled';
-                    $updateData['keterangan'] = 'Pembayaran dibatalkan - ' . $transactionStatus;
+            if (!$pembayaran) {
+                return redirect()->route('status.langganan')
+                    ->with('error', 'Transaksi tidak ditemukan.');
+            }
+
+            $midtransStatus = Transaction::status($orderId);
+
+            $transactionId = $midtransStatus->transaction_id ?? $orderId;
+            $transactionStatus = $midtransStatus->transaction_status ?? 'pending';
+            $paymentType = $midtransStatus->payment_type ?? $pembayaran->metode;
+            $fraudStatus = $midtransStatus->fraud_status ?? null;
+            $grossAmount = $midtransStatus->gross_amount ?? null;
+
+            if ($grossAmount && (int) round((float) $grossAmount) !== (int) $pembayaran->jumlah) {
+                Log::warning('Finish amount mismatch:', [
+                    'order_id' => $orderId,
+                    'expected' => $pembayaran->jumlah,
+                    'received' => $grossAmount,
+                ]);
+                return redirect()->route('status.langganan')
+                    ->with('error', 'Nominal pembayaran tidak sesuai.');
+            }
+
+            DB::transaction(function () use ($orderId, $transactionId, $transactionStatus, $paymentType, $fraudStatus) {
+                $lockedPayment = Pembayaran::where('order_id', $orderId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$lockedPayment || $lockedPayment->status === 'confirmed') {
+                    return;
                 }
 
-                if ($paymentType) {
-                    $updateData['metode'] = $paymentType;
-                }
+                if (in_array($transactionStatus, ['settlement', 'capture']) && $fraudStatus !== 'deny') {
+                    $lockedPayment->update([
+                        'transaction_id' => $transactionId,
+                        'status' => 'confirmed',
+                        'metode' => $paymentType,
+                        'tanggal_bayar' => now(),
+                        'tanggal_konfirmasi' => now(),
+                        'keterangan' => 'Pembayaran berhasil via ' . strtoupper($paymentType ?? 'Midtrans') . ' | Order: ' . $orderId,
+                    ]);
 
-                $pembayaran->update($updateData);
-
-                // ✅ FIX 8: Update tenant di finish juga + cek sudah aktif
-                if (in_array($transactionStatus, ['settlement', 'capture', 'success'])) {
-                    $tenant = Tenant::find($pembayaran->tenant_id);
+                    $tenant = Tenant::lockForUpdate()->find($lockedPayment->tenant_id);
 
                     if ($tenant) {
-                        $newPlanId = $pembayaran->plan_id;
+                        $newPlanId = $lockedPayment->plan_id;
+                        $plan = $newPlanId ? Plan::find($newPlanId) : null;
 
-                        $sudahAktif = $tenant->status_langganan === 'active'
-                            && $tenant->plan_id == $newPlanId
-                            && $tenant->tanggal_berakhir
-                            && $tenant->tanggal_berakhir > now()->addDays(25);
-
-                        if (!$sudahAktif) {
-                            $tenant->update([
-                                'status_langganan' => 'active',
-                                'plan_id' => $newPlanId ?? $tenant->plan_id,
-                                'tanggal_berakhir' => now()->addDays(30),
-                                'max_user' => $newPlanId ? Plan::find($newPlanId)?->max_user ?? 10 : $tenant->max_user,
-                            ]);
-
-                            \Log::info('Tenant activated via finish:', [
-                                'tenant_id' => $tenant->id_tenant,
-                                'order_id' => $orderId,
-                            ]);
-                        }
+                        $this->activateTenantPlan($tenant, $newPlanId, $plan);
                     }
 
                     session()->forget([
                         'pending_tenant_id',
                         'pending_order_id',
                         'upgrade_plan_id',
-                        'pending_snap_token'
+                        'pending_snap_token',
+                        'from_pending_dashboard',
+                    ]);
+                } elseif ($transactionStatus === 'pending') {
+                    $lockedPayment->update([
+                        'transaction_id' => $transactionId,
+                        'status' => 'pending',
+                        'metode' => $paymentType,
+                        'keterangan' => 'Menunggu pembayaran - ' . strtoupper($paymentType ?? 'Midtrans'),
+                    ]);
+                } else {
+                    $lockedPayment->update([
+                        'transaction_id' => $transactionId,
+                        'status' => $transactionStatus === 'expire' ? 'expired' : 'cancelled',
+                        'metode' => $paymentType,
+                        'keterangan' => 'Pembayaran dibatalkan - ' . $transactionStatus,
                     ]);
                 }
+            });
+
+            $pembayaran->refresh();
+
+            if ($pembayaran->status === 'confirmed') {
+                if (session()->pull('from_register')) {
+                    if (Auth::check()) {
+                        Auth::logout();
+                        $request->session()->invalidate();
+                        $request->session()->regenerateToken();
+                    }
+
+                    return redirect()->route('login')
+                        ->with('status', 'Pembayaran berhasil! Akun Anda sudah aktif, silakan login.');
+                }
+
+                return redirect()->route('status.langganan')
+                    ->with('success', 'Pembayaran berhasil dikonfirmasi. Paket Anda sudah aktif.');
             }
 
-            return redirect()->route('status.langganan')
-                ->with('success', 'Status pembayaran berhasil diperbarui.');
+            if ($pembayaran->status === 'pending') {
+                return redirect()->route('checkout', $pembayaran->plan_id)
+                    ->with('info', 'Pembayaran Anda masih menunggu penyelesaian.');
+            }
 
+            return redirect()->route('checkout', $pembayaran->plan_id)
+                ->with('error', 'Pembayaran dibatalkan atau kedaluwarsa. Silakan ulangi transaksi.');
         } catch (\Exception $e) {
-            \Log::error('Finish error: ' . $e->getMessage());
+            Log::error('Finish error: ' . $e->getMessage());
             return redirect()->route('status.langganan')
-                ->with('error', 'Terjadi kesalahan.');
+                ->with('error', 'Gagal memverifikasi status pembayaran ke Midtrans.');
         }
     }
 
     private function getPlanIdFromAmount($amount)
     {
-        if (!$amount)
+        if (!$amount) {
             return null;
+        }
         return Plan::where('harga', $amount)->where('is_active', true)->first()?->id;
     }
 }

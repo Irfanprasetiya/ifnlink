@@ -15,6 +15,7 @@ use App\Http\Controllers\Developer\ActivityLogController;
 use App\Http\Controllers\Developer\BackupController;
 use App\Http\Controllers\Developer\DevDashboardController;
 use App\Http\Controllers\Developer\PelangganController;
+use App\Http\Controllers\Developer\TicketController as DeveloperTicketController;
 use App\Http\Controllers\Developer\PlanController as DeveloperPlanController;
 
 // ==================== Controllers: Admin & Super Admin ====================
@@ -22,6 +23,7 @@ use App\Http\Controllers\AkunPengeluaranController;
 use App\Http\Controllers\Auth\ForgotPasswordController;
 use App\Http\Controllers\BankController;
 use App\Http\Controllers\BankSaldoController;
+use App\Http\Controllers\BarangKeluarController;
 use App\Http\Controllers\BarangMasukController;
 use App\Http\Controllers\CabangController;
 use App\Http\Controllers\DashboardController;
@@ -43,10 +45,13 @@ use App\Http\Controllers\VoucherController;
 use App\Http\Controllers\detailKonterController;
 use App\Http\Controllers\Developer\MaintenanceController;
 use App\Http\Controllers\Developer\QrisVerificationController;
+use App\Http\Controllers\InjectVoucherController;
 use App\Http\Controllers\LandingPageController;
 use App\Http\Controllers\laporanKonterController;
 use App\Http\Controllers\LaporanBankController;
 use App\Http\Controllers\MainPageController;
+use App\Http\Controllers\MutasiStokController;
+use App\Http\Controllers\OtpVerificationController;
 use App\Http\Controllers\PenjualanController;
 use App\Http\Controllers\TransaksiBankController;
 
@@ -62,6 +67,8 @@ use App\Http\Controllers\ReturController;
 use App\Http\Controllers\SaldoGudangController;
 use App\Http\Controllers\StokHistoryController;
 use App\Http\Controllers\StokOpnameController;
+use App\Http\Controllers\TicketController;
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 
 /*
 |--------------------------------------------------------------------------
@@ -73,54 +80,61 @@ Route::get('/pricing', [LandingController::class, 'pricing'])->name('landing.pri
 Route::get('/kebijakan-privasi', function () {
     return view('legal.kebijakan-privasi');
 })->name('kebijakan-privasi');
-
 Route::get('/syarat-ketentuan', function () {
     return view('legal.syarat-ketentuan');
 })->name('syarat-ketentuan');
 
-Route::get('/register-agen', [TenantController::class, 'showRegister'])
-    ->name('agen.register')
-    ->middleware('guest'); // ✅ Hanya untuk yang belum login
-Route::post('/register-agen', [TenantController::class, 'storeRegister'])->name('agen.store');
+// Registrasi Tenant (Hanya Guest)
+Route::middleware('guest')->group(function () {
+    Route::get('/register-agen', [TenantController::class, 'showRegister'])->name('agen.register');
+    Route::post('/register-agen', [TenantController::class, 'storeRegister'])->name('agen.store');
+});
 
-Route::get('/checkout/{plan}', [PaymentController::class, 'checkout'])->name('checkout');
-Route::post('/pay', [PaymentController::class, 'pay'])->name('pay');
-Route::get('/pay', fn() => redirect()->route('agen.register'));
-Route::get('/payment/finish', [PaymentController::class, 'finish'])->name('payment.finish');
+// Pembayaran Midtrans (Terkunci sebelum OTP terverifikasi)
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/checkout/{plan}', [PaymentController::class, 'checkout'])->name('checkout');
+    Route::post('/pay', [PaymentController::class, 'pay'])->name('pay');
+    Route::get('/pay', function (\Illuminate\Http\Request $request) {
+        $tenant = $request->user()->tenant;
+
+        return $tenant && $tenant->plan_id
+            ? redirect()->route('checkout', $tenant->plan_id)
+            : redirect()->route('landing.pricing');
+    });
+    Route::get('/payment/finish', [PaymentController::class, 'finish'])->name('payment.finish');
+});
+
+// Webhook Midtrans (Tetap terbuka tanpa auth, verified, & CSRF)
 Route::post('/midtrans/notification', [PaymentController::class, 'notification'])
     ->name('midtrans.notification')
     ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
 
-// ==========================================
-// QRIS MANUAL - PUBLIC ROUTES (sama seperti Midtrans)
-// ==========================================
-// Route::get('/payment/qris', [QrisManualController::class, 'show'])->name('qris.show');
-// Route::post('/payment/qris/upload', [QrisManualController::class, 'uploadBukti'])->name('qris.upload');
-// Route::get('/payment/qris/status/{orderId}', [QrisManualController::class, 'status'])->name('qris.status');
-// Route::get('/payment/qris/check/{orderId}', [QrisManualController::class, 'checkStatus'])->name('qris.check');
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/dashboard/pending', function () {
+        $user = auth()->user();
+        $tenant = $user?->tenant;
 
+        if (!$tenant) {
+            return redirect()->route('login');
+        }
 
-Route::middleware(['guest.redirect', 'prevent-back'])->group(function () {
-    Route::get('/login', fn() => view('auth.login'))->name('login');
+        if (!$tenant->isLocked() && in_array($tenant->status_langganan, ['active', 'trial'], true)) {
+            return redirect()->route('dashboard');
+        }
+
+        session(['from_pending_dashboard' => true]);
+        $tenant->loadMissing('plan');
+
+        $pendingQris = \App\Models\Pembayaran::where('tenant_id', $tenant->id_tenant)
+            ->where('metode', 'qris_manual')
+            ->whereIn('status', ['menunggu_verifikasi', 'pending', 'rejected'])
+            ->latest()
+            ->first();
+
+        return view('dashboard.pending', compact('tenant', 'pendingQris'));
+    })->name('dashboard.pending');
 });
 
-Route::get('/dashboard/pending', function () {
-    $tenant = auth()->user()->tenant;
-
-    // ✅ Cek pending ATAU suspended
-    if (!$tenant || !in_array($tenant->status_langganan, ['pending', 'suspended'])) {
-        return redirect()->route('dashboard');
-    }
-
-    // ✅ Cek apakah ada pembayaran QRIS yang menunggu verifikasi
-    $pendingQris = \App\Models\Pembayaran::where('tenant_id', $tenant->id_tenant)
-        ->where('metode', 'qris_manual')
-        ->whereIn('status', ['menunggu_verifikasi', 'pending', 'rejected'])
-        ->latest()
-        ->first();
-
-    return view('dashboard.pending', compact('tenant', 'pendingQris'));
-})->name('dashboard.pending');
 /*
 |--------------------------------------------------------------------------
 | DEVELOPER ROUTES (Tanpa check.tenant.active)
@@ -153,37 +167,37 @@ Route::middleware(['auth', 'role:developer'])->prefix('developer')->name('develo
 
     // Riwayat Pembayaran
     Route::get('/pembayaran', [PembayaranController::class, 'index'])->name('pembayaran.index');
-    // ✅ Export PDF - Harus sebelum route {id}
     Route::get('/pembayaran/export/pdf', [PembayaranController::class, 'exportPdf'])->name('pembayaran.export.pdf');
     Route::get('/pembayaran/{id}', [PembayaranController::class, 'show'])->name('pembayaran.show');
+
+    //masukan dan bantuan
+    Route::get('/masukan-bantuan', [DeveloperTicketController::class, 'index'])->name('bantuan.index');
+    Route::put('/masukan-bantuan/{ticket}/reply', [DeveloperTicketController::class, 'reply'])->name('bantuan.reply');
+    Route::delete('/masukan-bantuan/{ticket}', [DeveloperTicketController::class, 'destroy'])->name('bantuan.destroy');
 
     Route::get('/backup', [BackupController::class, 'index'])->name('backup.index');
     Route::get('/backup/download', [BackupController::class, 'download'])->name('backup.download');
     Route::post('/backup/restore', [BackupController::class, 'restore'])->name('backup.restore');
     Route::delete('/backup/{filename}', [BackupController::class, 'delete'])->name('backup.delete');
+    Route::get('/backup/file/{filename}', [BackupController::class, 'downloadFile'])->name('backup.file');
 
     // Maintenance Mode
     Route::get('/maintenance', [MaintenanceController::class, 'index'])->name('maintenance.index');
     Route::post('/maintenance/enable', [MaintenanceController::class, 'enable'])->name('maintenance.enable');
     Route::post('/maintenance/disable', [MaintenanceController::class, 'disable'])->name('maintenance.disable');
     Route::post('/maintenance/toggle', [MaintenanceController::class, 'toggle'])->name('maintenance.toggle');
-
-    // QRIS Manual - Verifikasi
-    // Route::prefix('qris-verification')->name('qris.')->group(function () {
-    //     Route::get('/', [QrisVerificationController::class, 'index'])->name('index');
-    //     Route::get('/{id}', [QrisVerificationController::class, 'show'])->name('show');
-    //     Route::post('/{id}/approve', [QrisVerificationController::class, 'approve'])->name('approve');
-    //     Route::post('/{id}/reject', [QrisVerificationController::class, 'reject'])->name('reject');
-    // });
 });
 
 /*
 |--------------------------------------------------------------------------
-| SUPER ADMIN ONLY (DENGAN check.tenant.active)
+| SUPER ADMIN ONLY (DENGAN check.tenant.active & plan.limit)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_admin', 'prevent-back'])->group(function () {
-    Route::get('/laporan-saldo', [LaporanSaldoController::class, 'index'])->name('laporan_saldo.index');
+Route::middleware(['auth', 'verified', 'check.pending', 'check.tenant.active', 'role:super_admin', 'prevent-back'])->group(function () {
+    Route::get('/laporan-saldo', [LaporanSaldoController::class, 'index'])
+        ->middleware('plan.limit:laporan_saldo')
+        ->name('laporan_saldo.index');
+
     Route::get('/profile-toko', [ProfileTokoController::class, 'index'])->name('profile-toko.index');
     Route::put('/profile-toko', [ProfileTokoController::class, 'update'])->name('profile-toko.update');
     Route::post('/profile-toko/logo', [ProfileTokoController::class, 'uploadLogo'])->name('profile-toko.logo');
@@ -191,20 +205,18 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
 
 /*
 |--------------------------------------------------------------------------
-| ADMIN & SUPER ADMIN ROUTES (DENGAN check.tenant.active)
+| ADMIN & SUPER ADMIN ROUTES (DENGAN check.tenant.active & plan.limit)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_admin,admin', 'prevent-back'])->group(function () {
+Route::middleware(['auth', 'verified', 'check.pending', 'check.tenant.active', 'role:super_admin,admin', 'plan.limit', 'prevent-back'])->group(function () {
 
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     // Status Langganan & Upgrade
     Route::get('/status-langganan', [LanggananController::class, 'index'])->name('status.langganan');
     Route::get('/status-langganan/cek-status', [LanggananController::class, 'cekStatus'])
-        ->name('status.langganan.cek')
-        ->middleware('auth');
+        ->name('status.langganan.cek');
     Route::get('/status-langganan/perpanjang', [LanggananController::class, 'perpanjang'])->name('status.perpanjang');
-    Route::post('/status-langganan/upload-bukti', [LanggananController::class, 'uploadBukti'])->name('status.upload-bukti');
     Route::get('/status-langganan/invoice/{id}', [LanggananController::class, 'downloadInvoice'])->name('status.invoice');
     Route::post('/status-langganan/batalkan', [LanggananController::class, 'batalkan'])->name('status.batalkan');
     Route::get('/upgrade', [LanggananController::class, 'upgrade'])->name('upgrade');
@@ -247,7 +259,6 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
         Route::resource('vouchers', VoucherController::class);
         Route::resource('kategoris', KategoriController::class)->only(['index', 'store', 'update', 'edit', 'destroy']);
         Route::resource('produk_konter', ProdukKonterController::class);
-        // Route::resource('jenis-transaksi', JenisTransaksiController::class);
 
         Route::get('daftar_bank', [BankController::class, 'index'])->name('daftar_bank.index');
         Route::post('daftar_bank', [BankController::class, 'store'])->name('daftar_bank.store');
@@ -263,6 +274,29 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
                 return response()->json(['exists' => \App\Models\AkunPengeluaran::where('nama_akun', $nama)->exists()]);
             });
         });
+
+        // Stok Opname (Menu Pro)
+        Route::middleware('plan.limit:stok_opname')->prefix('stok-opname')->name('stok_opname.')->group(function () {
+            Route::get('/', [StokOpnameController::class, 'index'])->name('index');
+            Route::get('/create', [StokOpnameController::class, 'create'])->name('create');
+            Route::post('/', [StokOpnameController::class, 'store'])->name('store');
+            Route::get('/produk-by-cabang/{cabangId}', [StokOpnameController::class, 'getProdukByCabang'])->name('produk_by_cabang');
+
+            Route::get('/{kode}', [StokOpnameController::class, 'show'])->name('show');
+            Route::get('/{kode}/edit', [StokOpnameController::class, 'edit'])->name('edit');
+            Route::put('/{kode}', [StokOpnameController::class, 'update'])->name('update');
+            Route::match(['post', 'put'], '/{kode}/approve', [StokOpnameController::class, 'approve'])->name('approve');
+            Route::delete('/{kode}', [StokOpnameController::class, 'destroy'])->name('destroy');
+
+            Route::get('/{kode}/kertas-kerja', [StokOpnameController::class, 'kertasKerja'])->name('kertas_kerja');
+            Route::get('/{kode}/pdf', [StokOpnameController::class, 'pdf'])->name('pdf');
+        });
+    });
+
+    Route::prefix('mutasi-stok')->name('mutasi_stok.')->group(function () {
+        Route::get('/', [MutasiStokController::class, 'index'])->name('index');
+        Route::post('/', [MutasiStokController::class, 'store'])->name('store');
+        Route::delete('/{mutasiStok}', [MutasiStokController::class, 'destroy'])->name('destroy');
     });
 
     // Pengeluaran Kas
@@ -274,6 +308,13 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
     // Barang Masuk
     Route::resource('barang_masuk', BarangMasukController::class)->except(['show']);
 
+    // Barang Keluar
+    Route::prefix('barang-keluar')->name('barang_keluar.')->group(function () {
+        Route::get('/', [BarangKeluarController::class, 'index'])->name('index');
+        Route::post('/', [BarangKeluarController::class, 'store'])->name('store');
+        Route::delete('/{barangKeluar}', [BarangKeluarController::class, 'destroy'])->name('destroy');
+    });
+
     Route::get('/admin/pos/laporan', [PosController::class, 'adminLaporan'])->name('admin.pos.laporan');
     Route::get('/admin/pos/laporan/pdf', [PosController::class, 'adminLaporanPdf'])->name('admin.pos.laporan.pdf');
     Route::get('/admin/pos/laporan/excel', [PosController::class, 'adminLaporanExcel'])->name('admin.pos.laporan.excel');
@@ -281,22 +322,14 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
     Route::get('/admin/pos/{id}/edit', [PosController::class, 'edit'])->name('admin.pos.edit');
     Route::put('/admin/pos/{id}/update', [PosController::class, 'update'])->name('admin.pos.update');
 
-    // Stok Opname
-    Route::get('/stok-opname', [StokOpnameController::class, 'index'])->name('data_master.stok_opname.index');
-    Route::get('/stok-opname/create', [StokOpnameController::class, 'create'])->name('data_master.stok_opname.create');
-    Route::post('/stok-opname', [StokOpnameController::class, 'store'])->name('data_master.stok_opname.store');
-    Route::get('/stok-opname/produk/{cabangId}', [StokOpnameController::class, 'getProdukByCabang'])->name('data_master.stok_opname.produk');
-    Route::get('/stok-opname/{kode}', [StokOpnameController::class, 'show'])->name('data_master.stok_opname.show');
-    Route::get('/stok-opname/{kode}/pdf', [StokOpnameController::class, 'pdf'])->name('data_master.stok_opname.pdf');
-
-    // stok history
-    Route::get('/stok-history', [StokHistoryController::class, 'index'])->name('stok_history.index');
-    Route::get('/stok-laporan', [StokHistoryController::class, 'laporan'])->name('stok_history.laporan');
-    Route::get('/stok-menipis', [StokHistoryController::class, 'stokMenipis'])->name('stok_history.menipis');
-    // Halaman stok menipis
+    // Riwayat & Laporan Stok (Menu Pro)
+    Route::get('/stok-history', [StokHistoryController::class, 'index'])
+        ->middleware('plan.limit:riwayat_stok')
+        ->name('stok_history.index');
+    Route::get('/stok-laporan', [StokHistoryController::class, 'laporan'])
+        ->middleware('plan.limit:laporan_stok')
+        ->name('stok_history.laporan');
     Route::get('/stok-menipis', [StokHistoryController::class, 'halamanMenipis'])->name('stok_history.menipis');
-
-    // API JSON
     Route::get('/api/stok-menipis', [StokHistoryController::class, 'stokMenipis'])->name('stok_history.api-menipis');
 
     // Multi-Harga per Cabang
@@ -304,7 +337,6 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
     Route::post('/harga-cabang', [HargaCabangController::class, 'store'])->name('harga-cabang.store');
     Route::put('/harga-cabang/{id}', [HargaCabangController::class, 'update'])->name('harga-cabang.update');
     Route::delete('/harga-cabang/{id}', [HargaCabangController::class, 'destroy'])->name('harga-cabang.destroy');
-
 
     // Laporan Bank Admin
     Route::get('/laporan-bank-admin', [LaporanBankAdminController::class, 'index'])->name('laporan-bank.admin.index');
@@ -315,15 +347,19 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
     Route::get('/laporan-bank/rekap/pdf', [LaporanBankAdminController::class, 'exportRekapPdf'])->name('laporan-bank.rekap.pdf');
     Route::get('/laporan-bank/rekap/excel', [LaporanBankAdminController::class, 'exportRekapExcel'])->name('laporan-bank.rekap.excel');
 
-    // Laba Rugi
-    Route::get('/laba-rugi', [LabaRugiController::class, 'index'])->name('laba_rugi.index');
-    Route::get('/laba-rugi/pdf', [LabaRugiController::class, 'exportPdf'])->name('laba_rugi.pdf');
-    Route::get('/laba-rugi/excel', [LabaRugiController::class, 'exportExcel'])->name('laba_rugi.excel');
+    // Laba Rugi (Menu Pro)
+    Route::middleware('plan.limit:laba_rugi')->group(function () {
+        Route::get('/laba-rugi', [LabaRugiController::class, 'index'])->name('laba_rugi.index');
+        Route::get('/laba-rugi/pdf', [LabaRugiController::class, 'exportPdf'])->name('laba_rugi.pdf');
+        Route::get('/laba-rugi/excel', [LabaRugiController::class, 'exportExcel'])->name('laba_rugi.excel');
+    });
 
-    // Rekap
-    Route::get('/rekap', [RekapController::class, 'index'])->name('rekap.index');
-    Route::get('/rekap/pdf', [RekapController::class, 'exportPdf'])->name('rekap.pdf');
-    Route::get('/rekap/excel', [RekapController::class, 'exportExcel'])->name('rekap.excel');
+    // Rekap (Menu Pro)
+    Route::middleware('plan.limit:rekap')->group(function () {
+        Route::get('/rekap', [RekapController::class, 'index'])->name('rekap.index');
+        Route::get('/rekap/pdf', [RekapController::class, 'exportPdf'])->name('rekap.pdf');
+        Route::get('/rekap/excel', [RekapController::class, 'exportExcel'])->name('rekap.excel');
+    });
 
     // Retur Admin
     Route::get('/admin/retur', [ReturController::class, 'index'])->name('admin.retur.index');
@@ -334,10 +370,20 @@ Route::middleware(['auth', 'check.pending', 'check.tenant.active', 'role:super_a
 
 /*
 |--------------------------------------------------------------------------
-| USER ROUTES (DENGAN check.tenant.active)
+| MASUKAN & BANTUAN (SEMUA ROLE: SUPER ADMIN, ADMIN, & USER)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'role:user', 'check.tenant.active', 'prevent-back'])->group(function () {
+Route::middleware(['auth', 'check.pending', 'role:super_admin,admin,user', 'prevent-back'])->group(function () {
+    Route::get('/masukan-bantuan', [TicketController::class, 'index'])->name('bantuan.index');
+    Route::post('/masukan-bantuan', [TicketController::class, 'store'])->name('bantuan.store');
+});
+
+/*
+|--------------------------------------------------------------------------
+| USER ROUTES (DENGAN check.tenant.active & plan.limit)
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'role:user', 'check.tenant.active', 'plan.limit', 'prevent-back'])->group(function () {
     Route::get('/main', [LandingPageController::class, 'index'])->name('main');
 
     Route::get('/transaksi-konter', [MainPageController::class, 'index'])->name('vouchers');
@@ -351,12 +397,16 @@ Route::middleware(['auth', 'role:user', 'check.tenant.active', 'prevent-back'])-
     Route::post('/transaksi-bank', [TransaksiBankController::class, 'store'])->name('transaksi_banks.store');
     Route::get('/transaksi-bank/detail/{bank_id}', [TransaksiBankController::class, 'detail'])->name('transaksi_banks.detail');
 
-    // ✅ POS Routes
+    // POS Routes
     Route::get('/pos', [PosController::class, 'index'])->name('pos.index');
     Route::post('/pos', [PosController::class, 'store'])->name('pos.store');
     Route::get('/pos/laporan', [PosController::class, 'laporan'])->name('pos.laporan');
     Route::get('/pos/laporan/pdf', [PosController::class, 'laporanPdf'])->name('pos.laporan.pdf');
     Route::get('/pos/struk/{kode}', [PosController::class, 'struk'])->name('pos.struk');
+
+    // Inject Voucher
+    Route::get('/inject-voucher', [InjectVoucherController::class, 'index'])->name('inject-voucher.index');
+    Route::post('/inject-voucher', [InjectVoucherController::class, 'store'])->name('inject-voucher.store');
 
     // Retur Routes
     Route::get('/retur/create', [ReturController::class, 'create'])->name('retur.create');
@@ -369,7 +419,6 @@ Route::middleware(['auth', 'role:user', 'check.tenant.active', 'prevent-back'])-
     Route::get('/laporan-setoran/excel', [LaporanBankController::class, 'exportExcel'])->name('laporan-setoran.excel');
 });
 
-// halaman error 404 untuk semua route yang tidak ditemukan
 Route::fallback(function () {
     return response()->view('errors.404', [], 404);
 });
@@ -379,27 +428,37 @@ Route::fallback(function () {
 | PROFILE ROUTES
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'prevent-back'])->group(function () {
+Route::middleware(['auth', 'verified', 'prevent-back'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
-
-
 
 /*
 |--------------------------------------------------------------------------
 | AUTH ROUTES (Breeze)
 |--------------------------------------------------------------------------
 */
-require __DIR__ . '/auth.php';
+Route::middleware('web')->group(function () {
+    require __DIR__ . '/auth.php';
+});
+
+Route::middleware('auth')->group(function () {
+    Route::get('/verify-otp', [OtpVerificationController::class, 'show'])->name('verification.notice');
+    Route::post('/verify-otp', [OtpVerificationController::class, 'verify'])
+        ->middleware('throttle:5,1')
+        ->name('otp.verify');
+    Route::post('/verify-otp/resend', [OtpVerificationController::class, 'resend'])
+        ->middleware('throttle:3,1')
+        ->name('otp.resend');
+});
 
 Route::post('/deploy', function () {
-    $secret = 'rahasia123';
-    $signature = request()->header('X-Hub-Signature-256');
-    $expected = 'sha256=' . hash_hmac('sha256', request()->getContent(), $secret);
+    $secret = config('app.deploy_secret');
+    $signature = (string) request()->header('X-Hub-Signature-256');
+    $expected = 'sha256=' . hash_hmac('sha256', request()->getContent(), (string) $secret);
 
-    if (!hash_equals($expected, $signature)) {
+    if (!$secret || !hash_equals($expected, $signature)) {
         return response()->json(['error' => 'Invalid signature'], 403);
     }
 
@@ -407,8 +466,3 @@ Route::post('/deploy', function () {
 
     return response()->json(['status' => 'Deploy started']);
 });
-// CI/CD Test Mon, Aug 24, 2026 11:23:18 AM
-// test
-// Test CI/CD Mon, Aug 24, 2026 12:26:26 PM
-// Test CI/CD Mon, Aug 24, 2026 12:31:35 PM
-// Test Mon, Aug 24, 2026 12:36:07 PM

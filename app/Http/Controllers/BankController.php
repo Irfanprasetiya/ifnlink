@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Bank;
-use Illuminate\Http\Request;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class BankController extends Controller
 {
@@ -16,13 +18,11 @@ class BankController extends Controller
             $query->where('tenant_id', $tenantId)
                 ->orWhereNull('tenant_id');
         })
-            // Logika: Jika nama_bank adalah 'Kas', beri nilai 0, selain itu beri nilai 1.
-            // Kemudian urutkan berdasarkan nilai tersebut (0 dulu baru 1), baru diikuti abjad.
             ->orderByRaw("CASE WHEN nama_bank = 'Kas' THEN 0 ELSE 1 END ASC")
             ->orderBy('nama_bank', 'asc')
             ->get()
             ->map(function ($item) {
-                $item->created_at_format = \Carbon\Carbon::parse($item->created_at)
+                $item->created_at_format = Carbon::parse($item->created_at)
                     ->locale('id')
                     ->translatedFormat('d F Y H:i');
                 return $item;
@@ -33,14 +33,31 @@ class BankController extends Controller
 
     public function store(Request $request)
     {
-        $request->validate([
-            'nama_bank' => 'required|string|max:255',
+        $tenantId = auth()->user()->tenant_id;
+
+        $request->merge([
+            'nama_bank' => trim((string) $request->nama_bank),
         ]);
 
-        // Selalu sertakan tenant_id saat simpan data baru
+        if (strtolower($request->nama_bank) === 'kas') {
+            return back()->with('error', 'Nama "Kas" sudah tersedia sebagai data master sistem.')
+                ->withInput();
+        }
+
+        $request->validate([
+            'nama_bank' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('banks', 'nama_bank')->where(fn($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'kategori' => 'required|in:bank,ewallet,server_pulsa',
+        ]);
+
         Bank::create([
             'nama_bank' => $request->nama_bank,
-            'tenant_id' => auth()->user()->tenant_id,
+            'kategori' => $request->kategori,
+            'tenant_id' => $tenantId,
         ]);
 
         return back()->with('success', 'Bank berhasil ditambahkan.');
@@ -48,42 +65,61 @@ class BankController extends Controller
 
     public function update(Request $request, $id)
     {
+        $tenantId = auth()->user()->tenant_id;
         $bank = Bank::findOrFail($id);
 
-        // PROTEKSI: Jangan izinkan edit data master (yang tenant_id-nya NULL)
         if (is_null($bank->tenant_id)) {
             return back()->with('error', 'Data master sistem tidak boleh diubah.');
         }
 
-        // PROTEKSI: Pastikan hanya bisa edit milik sendiri
-        if ($bank->tenant_id !== auth()->user()->tenant_id) {
+        if ($bank->tenant_id != $tenantId) {
             abort(403, 'Aksi tidak diizinkan.');
         }
 
-        $request->validate([
-            'nama_bank' => 'required|string|max:255',
+        $request->merge([
+            'nama_bank' => trim((string) $request->nama_bank),
         ]);
 
-        $bank->update($request->only('nama_bank'));
+        if (strtolower($request->nama_bank) === 'kas') {
+            return back()->with('error', 'Nama "Kas" hanya untuk data master sistem.')
+                ->withInput();
+        }
+
+        $request->validate([
+            'nama_bank' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('banks', 'nama_bank')
+                    ->where(fn($q) => $q->where('tenant_id', $tenantId))
+                    ->ignore($bank->id),
+            ],
+            'kategori' => 'required|in:bank,ewallet,server_pulsa',
+        ]);
+
+        $bank->update($request->only('nama_bank', 'kategori'));
 
         return back()->with('success', 'Bank berhasil diperbarui.');
     }
 
     public function destroy($id)
     {
+        $tenantId = auth()->user()->tenant_id;
         $bank = Bank::findOrFail($id);
 
-        // PROTEKSI: Jangan izinkan hapus data master (seperti "Kas")
         if (is_null($bank->tenant_id)) {
             return back()->with('error', 'Data master sistem tidak boleh dihapus.');
         }
 
-        // Ubah menjadi != (tidak pakai tiga sama dengan)
-        if ($bank->tenant_id != auth()->user()->tenant_id) {
+        if ($bank->tenant_id != $tenantId) {
             abort(403, 'Aksi tidak diizinkan.');
         }
 
-        $bank->delete();
+        try {
+            $bank->delete();
+        } catch (QueryException $e) {
+            return back()->with('error', 'Bank tidak dapat dihapus karena masih memiliki riwayat transaksi terkait.');
+        }
 
         return back()->with('success', 'Bank berhasil dihapus.');
     }

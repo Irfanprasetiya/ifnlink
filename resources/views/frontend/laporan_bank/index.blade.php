@@ -1,39 +1,33 @@
 @extends('layouts.frontend.app')
 
 @section('container')
-    <!-- Data Laporan Section -->
-    <section class="safe-bottom pb-24 mt-2 px-3 sm:px-4 lg:px-6">
-        <div class="max-w-7xl mx-auto space-y-4 sm:space-y-5">
+    @php
+        $transaksis = $transaksis ?? collect();
+        $tanggalFilter = request('tanggal');
+        try {
+            $tanggalValid = $tanggalFilter
+                ? \Carbon\Carbon::parse($tanggalFilter, 'Asia/Jakarta')->toDateString()
+                : \Carbon\Carbon::today('Asia/Jakarta')->toDateString();
+        } catch (\Throwable $e) {
+            $tanggalValid = \Carbon\Carbon::today('Asia/Jakarta')->toDateString();
+        }
+        $hasData = $transaksis->isNotEmpty();
+    @endphp
+
+    <section class="safe-bottom pb-24 mt-2 px-1 sm:px-0">
+        <div class="max-w-7xl mx-auto space-y-4">
 
             {{-- Header & Tombol Rekap --}}
-            <div
-                class="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200 shadow-sm relative overflow-hidden flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-
-                {{-- Efek Glow Latar Belakang --}}
-                <div
-                    class="absolute -top-10 -right-10 w-32 h-32 sm:w-40 sm:h-40 bg-blue-50 rounded-full blur-2xl opacity-80 pointer-events-none">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900">Laporan Harian</h1>
+                    <p class="text-xs text-slate-700 mt-0.5 hidden sm:block">Laporan transaksi per bank dan kas</p>
                 </div>
 
-                <div class="relative z-10 flex items-center gap-3.5 sm:gap-4">
-                    <div
-                        class="w-11 h-11 sm:w-12 sm:h-12 bg-blue-50 text-blue-600 rounded-xl sm:rounded-2xl flex items-center justify-center shrink-0 border border-blue-100/50 shadow-sm">
-                        <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                            stroke-width="2">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                    </div>
-                    <div>
-                        <h1 class="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">Laporan Harian</h1>
-                        <p class="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5 sm:mt-1">Laporan transaksi per
-                            bank/kas</p>
-                    </div>
-                </div>
-
-                <div class="relative z-10 shrink-0 w-full sm:w-auto">
-                    <a href="{{ route('laporan-bank.rekap', ['tanggal' => request('tanggal', now()->toDateString())]) }}"
-                        class="w-full sm:w-auto flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-3 sm:py-2.5 rounded-xl text-sm shadow-sm transition-all active:scale-95">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                <div class="shrink-0 w-full sm:w-auto">
+                    <a href="{{ route('laporan-bank.rekap', ['tanggal' => $tanggalValid]) }}" data-nav-link
+                        class="touch-manipulation w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-semibold px-4 py-2.5 rounded-lg text-xs sm:text-sm">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round"
                                 d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                         </svg>
@@ -42,260 +36,248 @@
                 </div>
             </div>
 
-            {{-- Filter Box Modern --}}
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
-                <form method="GET" action="{{ route('laporan-bank') }}"
-                    class="flex flex-col sm:flex-row gap-3 sm:gap-4 items-end">
+            {{-- Filter Box --}}
+            <div class="bg-white rounded-xl border border-slate-200 p-4 sm:p-5">
+                <form method="GET" action="{{ route('laporan-bank') }}" class="flex flex-col sm:flex-row gap-3 items-end">
                     <div class="w-full sm:flex-1">
-                        <label for="tanggal"
-                            class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5 ml-1">Pilih
-                            Tanggal Laporan</label>
-                        {{-- text-base di mobile mencegah auto-zoom iOS --}}
-                        <input type="date" name="tanggal" id="tanggal"
-                            value="{{ request('tanggal', \Carbon\Carbon::now()->toDateString()) }}"
-                            class="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 sm:py-2.5 text-base sm:text-sm font-semibold text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer shadow-inner">
+                        <label for="tanggal" class="block text-xs font-semibold text-slate-800 mb-1.5">
+                            Tanggal Laporan
+                        </label>
+                        <input type="date" name="tanggal" id="tanggal" value="{{ $tanggalValid }}"
+                            class="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-[#1d62fb]">
                     </div>
                     <div class="w-full sm:w-auto">
                         <button type="submit"
-                            class="w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-3 sm:py-2.5 rounded-xl text-sm shadow-sm transition-all active:scale-95">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                                stroke-width="2.5">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                            </svg>
+                            class="touch-manipulation w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-[#1d62fb] hover:bg-blue-700 active:bg-blue-800 text-white font-semibold px-5 py-2.5 rounded-lg text-sm">
                             Tampilkan Data
                         </button>
                     </div>
                 </form>
             </div>
 
-            {{-- Data List (Mobile: Cards, Desktop: Table) --}}
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            {{-- Data List (Mobile: Desain 1 - 3 Kolom Sejajar, Desktop: Table) --}}
+            <div class="bg-white rounded-xl border border-slate-200 overflow-hidden">
 
-                <div class="px-4 sm:px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-                    <h2 class="text-sm font-extrabold text-slate-800 uppercase tracking-wider">Detail Transaksi Harian</h2>
+                <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-slate-900">Detail Transaksi Harian</h2>
+                    <span class="text-xs font-semibold text-slate-800 tabular-nums">{{ $transaksis->count() }} data</span>
                 </div>
 
-                @php
-                    $hasData = false;
-                    $noMobile = 1; // Counter khusus untuk mobile card
-                    $noDesktop = 1; // Counter khusus untuk desktop table
-                @endphp
-
-                <div class="w-full">
-                    {{-- VIEW MOBILE: List Card --}}
-                    <div class="block lg:hidden space-y-3 bg-slate-50/30">
-                        @foreach ($transaksis as $trx)
+                @if ($hasData)
+                    {{-- VIEW MOBILE: Desain 1 (Baris 1: Jenis & Bank | Baris 2: Nominal - Bayar - Saldo Akhir) --}}
+                    <div class="block lg:hidden divide-y divide-slate-300">
+                        @foreach ($transaksis as $index => $trx)
                             @php
-                                $isKas = strtolower($trx->bank->nama_bank ?? '') === 'kas';
-                                $isTarikTunai =
-                                    strtolower($trx->jenis_transaksi->nama_transaksi ?? '') === 'tarik tunai';
+                                $waktuCarbon = $trx->waktu_transaksi
+                                    ? \Carbon\Carbon::parse($trx->waktu_transaksi)
+                                    : null;
+                                $adminJasa = isset($trx->laba_bersih)
+                                    ? abs((float) $trx->laba_bersih)
+                                    : abs((float) (($trx->bayar ?? 0) - ($trx->nominal ?? 0)));
+                                $saldoKas = (float) ($trx->saldo_kas ?? 0);
+
+                                $namaBank = strtolower(trim($trx->bank->nama_bank ?? ''));
+                                $namaJenis = strtolower(trim($trx->jenis_transaksi->nama_transaksi ?? ''));
+                                $isKasBank = ($trx->is_kas_row ?? false) || str_contains($namaBank, 'kas');
+                                $isMutasiKas = $isKasBank || str_contains($namaJenis, 'kas');
                             @endphp
 
-                            @if (!($isKas && $isTarikTunai))
-                                @php $hasData = true; @endphp
-
-                                {{-- KARTU TRANSAKSI MOBILE --}}
-                                <div
-                                    class="p-3.5 bg-white border border-slate-200 rounded-xl shadow-[0_2px_8px_-4px_rgba(0,0,0,0.05)] active:bg-slate-50 transition-colors relative">
-
-                                    {{-- Card Header: Nomor, Badge Bank, Jam --}}
-                                    <div class="flex justify-between items-center mb-3 border-b border-slate-100 pb-2.5">
-                                        <div class="flex items-center gap-2">
-                                            <span
-                                                class="w-6 h-6 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-[10px] font-extrabold border border-slate-200/60 shadow-sm shrink-0">
-                                                {{ $noMobile++ }}
-                                            </span>
-                                            <span
-                                                class="inline-block px-2.5 py-1 rounded-md text-[9px] font-extrabold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-100 shadow-sm truncate max-w-[120px]">
-                                                {{ $trx->bank->nama_bank ?? '-' }}
-                                            </span>
-                                        </div>
-                                        <div class="flex items-center gap-1 text-slate-400">
-                                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"
-                                                stroke="currentColor" stroke-width="2">
-                                                <path stroke-linecap="round" stroke-linejoin="round"
-                                                    d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                            <p class="text-[10px] font-bold">
-                                                {{ \Carbon\Carbon::parse($trx->waktu_transaksi)->format('H:i') }}</p>
-                                        </div>
+                            <div class="px-4 py-3.5">
+                                {{-- Baris 1: No + Jenis + Jam di Kiri | Nama Bank Tegas di Kanan --}}
+                                <div class="flex items-center justify-between gap-2">
+                                    <div class="min-w-0 flex items-baseline gap-1.5">
+                                        <span class="text-xs font-bold text-slate-700 tabular-nums shrink-0">
+                                            #{{ $index + 1 }}
+                                        </span>
+                                        <p class="text-sm font-bold text-slate-900 truncate">
+                                            {{ $trx->jenis_transaksi->nama_transaksi ?? '-' }}
+                                        </p>
+                                        <span class="text-xs text-slate-700 tabular-nums shrink-0">
+                                            · {{ $waktuCarbon ? $waktuCarbon->format('H:i') : '-' }}
+                                        </span>
                                     </div>
 
-                                    {{-- Card Body: Jenis & Nominal Utama --}}
-                                    <div class="flex justify-between items-center mb-3">
-                                        <div class="pr-3">
-                                            <h3 class="font-extrabold text-slate-800 text-sm leading-tight">
-                                                {{ $trx->jenis_transaksi->nama_transaksi ?? '-' }}
-                                            </h3>
-                                        </div>
-                                        <div class="text-right shrink-0">
-                                            <p class="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
-                                                Nominal</p>
-                                            <p class="font-extrabold text-sm sm:text-base text-blue-600 whitespace-nowrap">
-                                                Rp {{ number_format($trx->nominal ?? 0, 0, ',', '.') }}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {{-- Card Footer: Grid Detail Keuangan --}}
-                                    <div
-                                        class="bg-slate-50/80 rounded-lg p-3 grid grid-cols-2 gap-y-2.5 gap-x-3 text-[11px] border border-slate-100 shadow-inner">
-                                        <div>
-                                            <p class="text-slate-500 font-medium mb-0.5">Total Bayar</p>
-                                            <p class="font-bold text-emerald-600">Rp
-                                                {{ number_format($trx->bayar ?? 0, 0, ',', '.') }}</p>
-                                        </div>
-                                        <div>
-                                            <p class="text-slate-500 font-medium mb-0.5">Saldo Akhir Bank</p>
-                                            <p class="font-bold text-indigo-600">Rp
-                                                {{ number_format($trx->saldo_akhir ?? 0, 0, ',', '.') }}</p>
-                                        </div>
-
-                                        <div
-                                            class="col-span-2 pt-2 mt-0.5 border-t border-slate-200/80 flex justify-between items-center">
-                                            <p class="text-slate-500 font-medium flex items-center gap-1">
-                                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24"
-                                                    stroke="currentColor">
-                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                        d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                                                </svg>
-                                                Saldo Kas
-                                            </p>
-                                            <p class="font-extrabold {{ $isKas ? 'text-emerald-600' : 'text-slate-700' }}">
-                                                Rp {{ number_format($trx->saldo_kas ?? 0, 0, ',', '.') }}
-                                            </p>
-                                        </div>
-                                    </div>
-
-                                    {{-- Keterangan (Opsional) --}}
-                                    @if ($trx->keterangan)
-                                        <div
-                                            class="mt-2.5 bg-amber-50/50 border border-amber-100 px-3 py-2 rounded-lg flex items-start gap-2">
-                                            <svg class="w-3.5 h-3.5 text-amber-500 mt-0.5 shrink-0" fill="none"
-                                                viewBox="0 0 24 24" stroke="currentColor">
-                                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                            </svg>
-                                            <p class="text-[10px] text-slate-600 italic leading-relaxed">
-                                                {{ $trx->keterangan }}
-                                            </p>
-                                        </div>
-                                    @endif
+                                    <span
+                                        class="shrink-0 px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900">
+                                        {{ $trx->bank->nama_bank ?? '-' }}
+                                    </span>
                                 </div>
-                            @endif
+
+                                {{-- Baris 2: 3 Kolom Sejajar (Nominal | Bayar | Saldo Akhir) --}}
+                                <div class="grid grid-cols-3 gap-2 mt-2.5 pt-2 border-t border-slate-100 tabular-nums">
+                                    <div>
+                                        <p class="text-[11px] font-medium text-slate-700">Nominal</p>
+                                        <p class="text-xs sm:text-sm font-bold text-slate-900 mt-0.5">
+                                            {{ number_format($trx->nominal ?? 0, 0, ',', '.') }}
+                                        </p>
+                                    </div>
+
+                                    <div class="text-center">
+                                        <p class="text-[11px] font-medium text-slate-700">Bayar</p>
+                                        <p class="text-xs sm:text-sm font-bold text-slate-900 mt-0.5">
+                                            {{ number_format($trx->bayar ?? 0, 0, ',', '.') }}
+                                        </p>
+                                    </div>
+
+                                    <div class="text-right">
+                                        <p class="text-[11px] font-medium text-slate-700">Saldo Akhir</p>
+                                        <p class="text-xs sm:text-sm font-bold text-slate-900 mt-0.5">
+                                            {{ number_format($trx->saldo_akhir ?? 0, 0, ',', '.') }}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                {{-- Baris Tambahan: Catatan, Admin / Jasa, dan Saldo Kas --}}
+                                <div
+                                    class="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-slate-100 text-xs tabular-nums">
+                                    <span class="text-slate-700 truncate">
+                                        {{ $trx->keterangan ? 'Catatan: ' . $trx->keterangan : '' }}
+                                    </span>
+
+                                    <div class="flex items-center gap-3 shrink-0 ml-auto">
+                                        <span class="font-bold text-emerald-700">
+                                            Admin {{ number_format($adminJasa, 0, ',', '.') }}
+                                        </span>
+
+                                        @if ($isMutasiKas)
+                                            <span class="text-slate-800">
+                                                Kas: <strong
+                                                    class="font-bold {{ $saldoKas >= 0 ? 'text-emerald-700' : 'text-rose-600' }}">{{ number_format($saldoKas, 0, ',', '.') }}</strong>
+                                            </span>
+                                        @endif
+                                    </div>
+                                </div>
+                            </div>
                         @endforeach
                     </div>
 
-                    {{-- VIEW DESKTOP: Tabel Modern --}}
+                    {{-- VIEW DESKTOP: Tabel --}}
                     <div class="hidden lg:block overflow-x-auto w-full">
                         <table class="w-full text-left border-collapse whitespace-nowrap">
                             <thead>
-                                <tr
-                                    class="bg-slate-50/70 border-b border-slate-200 text-[11px] font-extrabold text-slate-500 uppercase tracking-wider text-center">
-                                    <th class="px-5 py-4 w-12 text-center">No</th>
-                                    <th class="px-5 py-4 text-left">Waktu Transaksi</th>
-                                    <th class="px-5 py-4 text-left">Jenis Transaksi</th>
-                                    <th class="px-5 py-4">Bank</th>
-                                    <th class="px-5 py-4 text-right">Nominal</th>
-                                    <th class="px-5 py-4 text-right">Bayar</th>
-                                    <th class="px-5 py-4 text-right">Saldo Akhir</th>
-                                    <th class="px-5 py-4 text-right">Saldo Kas</th>
-                                    <th class="px-5 py-4 text-left">Keterangan</th>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-800">
+                                    <th class="px-4 py-3 w-12 text-center">No</th>
+                                    <th class="px-4 py-3">Waktu Transaksi</th>
+                                    <th class="px-4 py-3">Jenis Transaksi</th>
+                                    <th class="px-4 py-3">Bank</th>
+                                    <th class="px-4 py-3 text-right">Nominal</th>
+                                    <th class="px-4 py-3 text-right">Bayar</th>
+                                    <th class="px-4 py-3 text-right">Admin / Jasa</th>
+                                    <th class="px-4 py-3 text-right">Saldo Akhir</th>
+                                    <th class="px-4 py-3 text-right">Saldo Kas</th>
+                                    <th class="px-4 py-3">Keterangan</th>
                                 </tr>
                             </thead>
-                            <tbody class="divide-y divide-slate-100 text-sm font-medium">
-                                @foreach ($transaksis as $trx)
+                            <tbody class="divide-y divide-slate-200 text-sm">
+                                @foreach ($transaksis as $index => $trx)
                                     @php
-                                        $isKas = strtolower($trx->bank->nama_bank ?? '') === 'kas';
-                                        $isTarikTunai =
-                                            strtolower($trx->jenis_transaksi->nama_transaksi ?? '') === 'tarik tunai';
+                                        $waktuCarbon = $trx->waktu_transaksi
+                                            ? \Carbon\Carbon::parse($trx->waktu_transaksi)
+                                            : null;
+                                        $adminJasa = isset($trx->laba_bersih)
+                                            ? abs((float) $trx->laba_bersih)
+                                            : abs((float) (($trx->bayar ?? 0) - ($trx->nominal ?? 0)));
+                                        $saldoKas = (float) ($trx->saldo_kas ?? 0);
                                     @endphp
 
-                                    @if (!($isKas && $isTarikTunai))
-                                        <tr class="hover:bg-slate-50/80 transition-colors">
-                                            <td class="px-5 py-3.5 text-center text-slate-400 font-bold">
-                                                {{ $noDesktop++ }}</td>
-                                            <td class="px-5 py-3.5 text-slate-600">
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-3 text-center font-semibold text-slate-700 tabular-nums">
+                                            {{ $index + 1 }}
+                                        </td>
+                                        <td class="px-4 py-3 text-slate-800 tabular-nums">
+                                            @if ($waktuCarbon)
                                                 <span
-                                                    class="font-bold text-slate-700">{{ \Carbon\Carbon::parse($trx->waktu_transaksi)->format('d/m/Y') }}</span>
+                                                    class="font-medium text-slate-900">{{ $waktuCarbon->format('d/m/Y') }}</span>
                                                 <span
-                                                    class="text-slate-400 ml-1.5 text-xs">{{ \Carbon\Carbon::parse($trx->waktu_transaksi)->format('H:i') }}</span>
-                                            </td>
-                                            <td class="px-5 py-3.5 font-extrabold text-slate-800">
-                                                {{ $trx->jenis_transaksi->nama_transaksi ?? '-' }}</td>
-                                            <td class="px-5 py-3.5 text-center">
-                                                <span
-                                                    class="inline-block px-2.5 py-1 rounded-md text-[10px] font-extrabold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-200">
-                                                    {{ $trx->bank->nama_bank ?? '-' }}
-                                                </span>
-                                            </td>
-                                            <td class="px-5 py-3.5 text-right font-extrabold text-blue-600">Rp
-                                                {{ number_format($trx->nominal ?? 0, 0, ',', '.') }}</td>
-                                            <td class="px-5 py-3.5 text-right font-bold text-emerald-600">Rp
-                                                {{ number_format($trx->bayar ?? 0, 0, ',', '.') }}</td>
-                                            <td class="px-5 py-3.5 text-right font-bold text-indigo-600 bg-indigo-50/30">Rp
-                                                {{ number_format($trx->saldo_akhir ?? 0, 0, ',', '.') }}</td>
-                                            <td
-                                                class="px-5 py-3.5 text-right font-bold {{ $isKas ? 'text-emerald-700 bg-emerald-50/40' : 'text-slate-600' }}">
-                                                Rp {{ number_format($trx->saldo_kas ?? 0, 0, ',', '.') }}
-                                            </td>
-                                            <td class="px-5 py-3.5 text-slate-500 max-w-[150px] truncate italic text-xs"
-                                                title="{{ $trx->keterangan }}">
-                                                {{ $trx->keterangan ?? '-' }}
-                                            </td>
-                                        </tr>
-                                    @endif
+                                                    class="text-slate-700 ml-1 text-xs">{{ $waktuCarbon->format('H:i') }}</span>
+                                            @else
+                                                <span class="text-slate-700">-</span>
+                                            @endif
+                                        </td>
+                                        <td class="px-4 py-3 font-semibold text-slate-900">
+                                            {{ $trx->jenis_transaksi->nama_transaksi ?? '-' }}
+                                        </td>
+                                        <td class="px-4 py-3 font-medium text-slate-800">
+                                            {{ $trx->bank->nama_bank ?? '-' }}
+                                        </td>
+                                        <td class="px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
+                                            Rp {{ number_format($trx->nominal ?? 0, 0, ',', '.') }}
+                                        </td>
+                                        <td class="px-4 py-3 text-right font-medium text-slate-900 tabular-nums">
+                                            Rp {{ number_format($trx->bayar ?? 0, 0, ',', '.') }}
+                                        </td>
+                                        <td class="px-4 py-3 text-right font-bold tabular-nums text-emerald-700">
+                                            Rp {{ number_format($adminJasa, 0, ',', '.') }}
+                                        </td>
+                                        <td class="px-4 py-3 text-right font-semibold text-slate-900 tabular-nums">
+                                            Rp {{ number_format($trx->saldo_akhir ?? 0, 0, ',', '.') }}
+                                        </td>
+                                        <td
+                                            class="px-4 py-3 text-right font-bold tabular-nums {{ $saldoKas >= 0 ? 'text-emerald-700 bg-emerald-50/40' : 'text-rose-600 bg-rose-50/40' }}">
+                                            Rp {{ number_format($saldoKas, 0, ',', '.') }}
+                                        </td>
+                                        <td class="px-4 py-3 text-slate-800 max-w-[180px] truncate text-xs"
+                                            title="{{ $trx->keterangan }}">
+                                            {{ $trx->keterangan ?? '-' }}
+                                        </td>
+                                    </tr>
                                 @endforeach
                             </tbody>
                         </table>
                     </div>
-
-                    {{-- Empty State jika tidak ada data --}}
-                    @if (!$hasData)
-                        <div
-                            class="py-16 sm:py-20 flex flex-col items-center justify-center text-slate-500 bg-slate-50/50">
-                            <div
-                                class="w-16 h-16 sm:w-20 sm:h-20 bg-white rounded-full shadow-sm border border-slate-200 flex items-center justify-center mb-4">
-                                <svg class="w-8 h-8 sm:w-10 sm:h-10 text-slate-300" fill="none" stroke="currentColor"
-                                    viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                        d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                                </svg>
-                            </div>
-                            <p class="text-sm sm:text-base font-extrabold text-slate-700 mb-1">Belum Ada Transaksi</p>
-                            <p class="text-xs font-medium text-slate-500 text-center max-w-xs px-4">
-                                Tidak ada data transaksi yang tercatat pada tanggal laporan yang dipilih.
-                            </p>
-                        </div>
-                    @endif
-                </div>
+                @else
+                    <div class="py-12 flex flex-col items-center justify-center text-slate-700">
+                        <p class="text-sm font-bold text-slate-900">Belum ada transaksi</p>
+                        <p class="text-xs text-slate-700 mt-1 text-center px-4">
+                            Tidak ada data transaksi yang tercatat pada tanggal laporan yang dipilih.
+                        </p>
+                    </div>
+                @endif
             </div>
 
         </div>
     </section>
 
-    {{-- ========== SMART SCROLL ARROW (Hanya Tampil Jika Ada Data & Di Layar Mobile) ========== --}}
     @if ($hasData)
-        <button id="smartScrollBtn"
-            class="lg:hidden fixed bottom-24 right-5 z-[40] bg-blue-600/95 backdrop-blur-sm hover:bg-blue-700 text-white w-11 h-11 rounded-full shadow-[0_4px_12px_rgba(37,99,235,0.4)] flex items-center justify-center transition-transform active:scale-90">
-            <svg id="scrollIcon" class="w-5 h-5 transition-transform duration-300 ease-in-out" fill="none"
-                stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3">
+        <button type="button" id="smartScrollBtn" aria-label="Gulir halaman"
+            class="touch-manipulation lg:hidden fixed bottom-20 right-4 z-30 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 w-10 h-10 rounded-full border border-slate-300 shadow-sm flex items-center justify-center">
+            <svg id="scrollIcon" class="w-4 h-4 transition-transform duration-200" fill="none" stroke="currentColor"
+                viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M19 14l-7 7m0 0l-7-7m7 7V3">
                 </path>
             </svg>
         </button>
 
         <script>
             document.addEventListener("DOMContentLoaded", function() {
+                document.querySelectorAll('a[data-nav-link]').forEach(link => {
+                    const prefetch = () => {
+                        if (link.dataset.prefetched) return;
+                        link.dataset.prefetched = '1';
+                        const l = document.createElement('link');
+                        l.rel = 'prefetch';
+                        l.href = link.href;
+                        document.head.appendChild(l);
+                    };
+                    link.addEventListener('pointerdown', prefetch, {
+                        passive: true
+                    });
+                    link.addEventListener('mouseenter', prefetch, {
+                        passive: true
+                    });
+                });
+
                 const scrollBtn = document.getElementById('smartScrollBtn');
                 const scrollIcon = document.getElementById('scrollIcon');
 
                 if (scrollBtn && scrollIcon) {
                     let isPointingDown = true;
+                    let scrollTicking = false;
 
-                    window.addEventListener('scroll', () => {
-                        // Jika layar disekrol ke bawah lebih dari 300px
+                    const updateScrollBtn = () => {
+                        const isScrollable = document.documentElement.scrollHeight > window.innerHeight + 120;
+                        scrollBtn.classList.toggle('hidden', !isScrollable);
+
                         if (window.scrollY > 300) {
                             scrollIcon.style.transform = 'rotate(180deg)';
                             isPointingDown = false;
@@ -303,22 +285,27 @@
                             scrollIcon.style.transform = 'rotate(0deg)';
                             isPointingDown = true;
                         }
+                        scrollTicking = false;
+                    };
+
+                    updateScrollBtn();
+                    window.addEventListener('scroll', () => {
+                        if (!scrollTicking) {
+                            scrollTicking = true;
+                            requestAnimationFrame(updateScrollBtn);
+                        }
+                    }, {
+                        passive: true
+                    });
+                    window.addEventListener('resize', updateScrollBtn, {
+                        passive: true
                     });
 
                     scrollBtn.addEventListener('click', () => {
-                        if (isPointingDown) {
-                            // Scroll halus ke paling bawah
-                            window.scrollTo({
-                                top: document.body.scrollHeight,
-                                behavior: 'smooth'
-                            });
-                        } else {
-                            // Scroll halus ke paling atas
-                            window.scrollTo({
-                                top: 0,
-                                behavior: 'smooth'
-                            });
-                        }
+                        window.scrollTo({
+                            top: isPointingDown ? document.documentElement.scrollHeight : 0,
+                            behavior: 'smooth'
+                        });
                     });
                 }
             });

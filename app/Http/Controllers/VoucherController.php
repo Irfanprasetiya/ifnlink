@@ -6,46 +6,38 @@ use App\Models\Kategori;
 use App\Models\Voucher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
-/**
- * VoucherController
- * 
- * CATATAN: "Voucher" di sini adalah PRODUK UMUM.
- * Bisa digunakan untuk:
- * - Voucher pulsa
- * - Alat listrik
- * - Barang kelontong
- * - dll.
- */
 class VoucherController extends Controller
 {
     public function index(Request $request)
     {
         $user = Auth::user();
 
-        // ✅ Query dasar dengan filter tenant + data master
         $query = Voucher::with('kategori')
             ->where(function ($q) use ($user) {
                 $q->where('tenant_id', $user->tenant_id)
                     ->orWhereNull('tenant_id');
             });
 
-        // ✅ Filter berdasarkan search (nama produk)
         if ($request->filled('search')) {
             $query->where('nama_produk', 'like', '%' . $request->search . '%');
         }
 
-        // ✅ Filter berdasarkan kategori
         if ($request->filled('kategori_id')) {
             $query->where('kategori_id', $request->kategori_id);
         }
 
+        if ($request->filled('jenis_produk')) {
+            $query->where('jenis_produk', $request->jenis_produk);
+        }
+
         $vouchers = $query->orderBy('id', 'desc')->get();
 
-        // ✅ Kategori untuk dropdown filter
-        $kategoris = Kategori::where('tenant_id', $user->tenant_id)
-            ->orWhereNull('tenant_id')
-            ->get();
+        $kategoris = Kategori::where(function ($q) use ($user) {
+            $q->where('tenant_id', $user->tenant_id)
+                ->orWhereNull('tenant_id');
+        })->get();
 
         return view('data_master.vouchers.index', compact('vouchers', 'kategoris'));
     }
@@ -54,21 +46,36 @@ class VoucherController extends Controller
     {
         $user = Auth::user();
 
-        $kategoris = Kategori::where('tenant_id', $user->tenant_id)
-            ->orWhereNull('tenant_id')
-            ->get();
+        $kategoris = Kategori::where(function ($q) use ($user) {
+            $q->where('tenant_id', $user->tenant_id)
+                ->orWhereNull('tenant_id');
+        })->get();
 
         return view('data_master.vouchers.create', compact('kategoris'));
     }
 
     public function store(Request $request)
     {
+        $user = Auth::user();
+
+        // ✅ Sanitasi format ribuan di backend
+        $request->merge([
+            'harga_beli' => $request->filled('harga_beli') ? preg_replace('/\D/', '', (string) $request->harga_beli) : null,
+            'harga_jual' => $request->filled('harga_jual') ? preg_replace('/\D/', '', (string) $request->harga_jual) : null,
+        ]);
+
         $request->validate([
             'nama_produk' => 'required|string|max:255',
-            'harga_beli' => 'required|numeric',
-            'harga_jual' => 'required|numeric',
-            'kategori_id' => 'required|exists:kategoris,id',
-            'keterangan' => 'nullable|string',
+            'harga_beli' => 'required|numeric|min:0',
+            'harga_jual' => 'required|numeric|min:0',
+            'kategori_id' => [
+                'required',
+                Rule::exists('kategoris', 'id')->where(function ($q) use ($user) {
+                    $q->where('tenant_id', $user->tenant_id)->orWhereNull('tenant_id');
+                }),
+            ],
+            'jenis_produk' => 'required|in:reguler,voucher_kosongan,voucher_jadi',
+            'keterangan' => 'nullable|string|max:255',
         ]);
 
         Voucher::create([
@@ -76,8 +83,9 @@ class VoucherController extends Controller
             'harga_beli' => $request->harga_beli,
             'harga_jual' => $request->harga_jual,
             'kategori_id' => $request->kategori_id,
+            'jenis_produk' => $request->jenis_produk,
             'keterangan' => $request->keterangan ?? '-',
-            'tenant_id' => Auth::user()->tenant_id, // ✅ Simpan tenant_id
+            'tenant_id' => $user->tenant_id,
         ]);
 
         return redirect()->route('data_master.vouchers.index')->with('success', 'Produk berhasil ditambahkan.');
@@ -87,21 +95,53 @@ class VoucherController extends Controller
     {
         $user = Auth::user();
 
-        $kategoris = Kategori::where('tenant_id', $user->tenant_id)
-            ->orWhereNull('tenant_id')
-            ->get();
+        // ✅ Cegah akses edit ke produk milik tenant lain maupun master sistem
+        if ($voucher->tenant_id === null) {
+            return back()->with('error', 'Data master bawaan sistem tidak dapat diubah.');
+        }
+
+        if ($voucher->tenant_id !== $user->tenant_id) {
+            abort(404);
+        }
+
+        $kategoris = Kategori::where(function ($q) use ($user) {
+            $q->where('tenant_id', $user->tenant_id)
+                ->orWhereNull('tenant_id');
+        })->get();
 
         return view('data_master.vouchers.edit', compact('voucher', 'kategoris'));
     }
 
     public function update(Request $request, Voucher $voucher)
     {
+        $user = Auth::user();
+
+        if ($voucher->tenant_id === null) {
+            return back()->with('error', 'Data master bawaan sistem tidak dapat diubah.');
+        }
+
+        if ($voucher->tenant_id !== $user->tenant_id) {
+            abort(404);
+        }
+
+        // ✅ Sanitasi format ribuan di backend
+        $request->merge([
+            'harga_beli' => $request->filled('harga_beli') ? preg_replace('/\D/', '', (string) $request->harga_beli) : null,
+            'harga_jual' => $request->filled('harga_jual') ? preg_replace('/\D/', '', (string) $request->harga_jual) : null,
+        ]);
+
         $request->validate([
             'nama_produk' => 'required|string|max:255',
-            'harga_beli' => 'required|numeric',
-            'harga_jual' => 'required|numeric',
-            'kategori_id' => 'required|exists:kategoris,id',
-            'keterangan' => 'nullable|string',
+            'harga_beli' => 'required|numeric|min:0',
+            'harga_jual' => 'required|numeric|min:0',
+            'kategori_id' => [
+                'required',
+                Rule::exists('kategoris', 'id')->where(function ($q) use ($user) {
+                    $q->where('tenant_id', $user->tenant_id)->orWhereNull('tenant_id');
+                }),
+            ],
+            'jenis_produk' => 'required|in:reguler,voucher_kosongan,voucher_jadi',
+            'keterangan' => 'nullable|string|max:255',
         ]);
 
         $voucher->update([
@@ -109,6 +149,7 @@ class VoucherController extends Controller
             'harga_beli' => $request->harga_beli,
             'harga_jual' => $request->harga_jual,
             'kategori_id' => $request->kategori_id,
+            'jenis_produk' => $request->jenis_produk,
             'keterangan' => $request->keterangan ?? '-',
         ]);
 
@@ -117,6 +158,16 @@ class VoucherController extends Controller
 
     public function destroy(Voucher $voucher)
     {
+        $user = Auth::user();
+
+        if ($voucher->tenant_id === null) {
+            return back()->with('error', 'Data master bawaan sistem tidak dapat dihapus.');
+        }
+
+        if ($voucher->tenant_id !== $user->tenant_id) {
+            abort(404);
+        }
+
         $voucher->delete();
         return redirect()->route('data_master.vouchers.index')->with('success', 'Produk berhasil dihapus.');
     }

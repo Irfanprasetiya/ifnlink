@@ -23,25 +23,24 @@
                 </a>
             </div>
 
-            {{-- ✅ Tengah: Tanggal + Status + Upgrade Button (Desktop) --}}
+            {{-- Tengah: Tanggal + Status + Upgrade Button (Desktop) --}}
             @unless (session('impersonator_id'))
                 <div class="hidden lg:flex items-center gap-3 flex-1 justify-center">
                     <span class="text-sm text-blue-100 font-medium">
-                        {{ \Carbon\Carbon::now()->translatedFormat('d F Y') }}
+                        {{ \Carbon\Carbon::now()->locale('id')->translatedFormat('d F Y') }}
                     </span>
 
-                    {{-- ✅ Badge Status Langganan (Kecuali Developer) --}}
-                    @if (Auth::user()->role !== 'developer')
-                        <span class="text-blue-400">|</span>
-                        @auth
+                    {{-- Badge Status Langganan (Kecuali Developer) --}}
+                    @auth
+                        @if (Auth::user()->role !== 'developer')
+                            <span class="text-blue-400">|</span>
                             @php
-                                $currentPlan = Auth::user()->tenant?->plan;
+                                $tenant = Auth::user()->tenant;
+                                $currentPlan = $tenant?->plan;
                                 $isFree = !$currentPlan || $currentPlan->harga == 0;
 
-                                // ✅ Cek apakah ada QRIS menunggu verifikasi
-                                $tenant = Auth::user()->tenant;
+                                // Cek apakah ada QRIS menunggu verifikasi
                                 $hasQrisVerify = false;
-
                                 if ($tenant) {
                                     $hasQrisVerify = \App\Models\Pembayaran::where('tenant_id', $tenant->id_tenant)
                                         ->where('metode', 'qris_manual')
@@ -49,39 +48,51 @@
                                         ->exists();
                                 }
 
-                                // ✅ Cek status expired (active tapi tanggal_berakhir lewat)
+                                // Cek status expired konsisten hingga akhir hari (23:59:59)
+                                $endOfDayBerakhir = $tenant?->tanggal_berakhir
+                                    ? \Carbon\Carbon::parse($tenant->tanggal_berakhir)->endOfDay()
+                                    : null;
+
                                 $isExpired =
                                     $tenant &&
                                     ($tenant->status_langganan === 'expired' ||
                                         ($tenant->status_langganan === 'active' &&
-                                            $tenant->tanggal_berakhir &&
-                                            now()->greaterThan($tenant->tanggal_berakhir)));
+                                            $endOfDayBerakhir &&
+                                            now()->greaterThan($endOfDayBerakhir)));
                             @endphp
 
-                            {{-- Badge Status: Diverifikasi / Pending / Expired / Aktif --}}
-                            @if ($hasQrisVerify)
-                                {{-- ✅ QRIS menunggu verifikasi --}}
+                            {{-- Badge Status Sinkron: Suspended / Diverifikasi / Expired / Pending / Trial / Aktif --}}
+                            @if ($tenant && $tenant->status_langganan === 'suspended')
+                                <span
+                                    class="text-[10px] bg-rose-500/25 text-rose-100 px-3 py-1 rounded-full font-bold flex items-center gap-1.5 border border-rose-300/40">
+                                    <span class="w-2 h-2 rounded-full bg-rose-300"></span>
+                                    SUSPENDED
+                                </span>
+                            @elseif ($hasQrisVerify)
                                 <span
                                     class="text-[10px] bg-blue-400/20 text-blue-100 px-3 py-1 rounded-full font-bold flex items-center gap-1.5 border border-blue-400/30">
                                     <span class="w-2 h-2 rounded-full bg-blue-200 animate-pulse"></span>
                                     DIVERIFIKASI
                                 </span>
                             @elseif ($isExpired)
-                                {{-- ✅ Expired --}}
                                 <span
                                     class="text-[10px] bg-rose-400/20 text-rose-100 px-3 py-1 rounded-full font-bold flex items-center gap-1.5 border border-rose-400/30">
                                     <span class="w-2 h-2 rounded-full bg-rose-300"></span>
                                     EXPIRED
                                 </span>
-                            @elseif ($tenant && $tenant->isLocked())
-                                {{-- ✅ Pending --}}
+                            @elseif ($tenant && $tenant->status_langganan === 'pending')
                                 <span
                                     class="text-[10px] bg-amber-400/20 text-amber-200 px-3 py-1 rounded-full font-bold flex items-center gap-1.5 border border-amber-400/30">
                                     <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
                                     PENDING
                                 </span>
+                            @elseif ($tenant && $tenant->status_langganan === 'trial')
+                                <span
+                                    class="text-[10px] bg-amber-400/20 text-amber-200 px-3 py-1 rounded-full font-bold flex items-center gap-1.5 border border-amber-400/30">
+                                    <span class="w-2 h-2 rounded-full bg-amber-300"></span>
+                                    TRIAL
+                                </span>
                             @else
-                                {{-- ✅ Aktif --}}
                                 <span
                                     class="text-[10px] bg-emerald-400/20 text-emerald-200 px-3 py-1 rounded-full font-bold flex items-center gap-1.5 border border-emerald-400/30">
                                     <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -89,8 +100,8 @@
                                 </span>
                             @endif
 
-                            {{-- Tombol Upgrade PRO (Hanya untuk paket gratis) --}}
-                            @if ($isFree)
+                            {{-- Tombol Upgrade PRO (Hanya untuk paket gratis & tidak sedang suspended) --}}
+                            @if ($isFree && (!$tenant || $tenant->status_langganan !== 'suspended'))
                                 <a href="{{ route('upgrade') }}"
                                     class="flex items-center gap-1.5 bg-white text-blue-600 px-3 py-1.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider hover:bg-blue-50 hover:scale-105 transition-all shadow-sm">
                                     <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20">
@@ -101,8 +112,8 @@
                                     Upgrade PRO
                                 </a>
                             @endif
-                        @endauth
-                    @endif
+                        @endif
+                    @endauth
                 </div>
             @endunless
 
@@ -143,34 +154,34 @@
             <div class="flex items-center shrink-0">
                 <div class="flex items-center gap-3">
 
-                    {{-- ✅ Notifikasi Stok Menipis (Kecuali Developer) --}}
-                    @if (Auth::user()->role !== 'developer')
-                        @php
-                            $stokMenipisCount = App\Models\ProdukKonter::where('tenant_id', Auth::user()->tenant_id)
-                                ->where('stok', '<=', 5)
-                                ->count();
-                        @endphp
-
-                        <a href="{{ route('stok_history.menipis') }}"
-                            class="relative flex items-center justify-center w-10 h-10 text-blue-100 rounded-full hover:bg-blue-700 hover:text-white transition-colors"
-                            title="Stok Menipis">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
-                                stroke-width="2">
-                                <path stroke-linecap="round" stroke-linejoin="round"
-                                    d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                            </svg>
-
-                            @if ($stokMenipisCount > 0)
-                                <span
-                                    class="absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-blue-600">
-                                    {{ $stokMenipisCount }}
-                                </span>
-                            @endif
-                        </a>
-                    @endif
-
-                    {{-- Nama User --}}
+                    {{-- Notifikasi Stok Menipis (Kecuali Developer) --}}
                     @auth
+                        @if (Auth::user()->role !== 'developer')
+                            @php
+                                $stokMenipisCount = App\Models\ProdukKonter::where('tenant_id', Auth::user()->tenant_id)
+                                    ->where('stok', '<=', 5)
+                                    ->count();
+                            @endphp
+
+                            <a href="{{ route('stok_history.menipis') }}"
+                                class="relative flex items-center justify-center w-10 h-10 text-blue-100 rounded-full hover:bg-blue-700 hover:text-white transition-colors"
+                                title="Stok Menipis">
+                                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                                    stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round"
+                                        d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                                </svg>
+
+                                @if ($stokMenipisCount > 0)
+                                    <span
+                                        class="absolute -top-1 -right-1 bg-rose-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-blue-600">
+                                        {{ $stokMenipisCount }}
+                                    </span>
+                                @endif
+                            </a>
+                        @endif
+
+                        {{-- Nama User --}}
                         <div class="hidden md:block text-right">
                             <span
                                 class="block text-sm sm:text-base font-semibold text-white tracking-wide">{{ Auth::user()->name }}</span>
@@ -237,14 +248,12 @@
 </nav>
 
 <script>
-    // ✅ Cegah double submit logout
     function handleLogout(form) {
         const btn = document.getElementById('btnLogout');
         const icon = document.getElementById('logoutIcon');
         const spinner = document.getElementById('logoutSpinner');
         const text = document.getElementById('logoutText');
 
-        // Cegah double submit
         if (btn.disabled) {
             return false;
         }

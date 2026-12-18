@@ -2,11 +2,16 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToTenant;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class StokOpname extends Model
 {
+    use HasFactory, BelongsToTenant;
     protected $table = 'stok_opnames';
+
+    protected $guarded = ['id'];
 
     protected $fillable = [
         'kode_opname',
@@ -19,6 +24,7 @@ class StokOpname extends Model
 
     protected $casts = [
         'tanggal_opname' => 'date',
+        'approved_at' => 'datetime',
     ];
 
     public function tenant()
@@ -34,5 +40,15 @@ class StokOpname extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function approver()
+    {
+        return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    public function details()
+    {
+        return $this->hasMany(StokOpnameDetail::class);
     }
 }

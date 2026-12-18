@@ -42,10 +42,12 @@ use App\Http\Controllers\VoucherController;
 // ==================== Controllers: User ====================
 use App\Http\Controllers\detailKonterController;
 use App\Http\Controllers\Developer\MaintenanceController;
+use App\Http\Controllers\Developer\QrisVerificationController;
 use App\Http\Controllers\LandingPageController;
 use App\Http\Controllers\laporanKonterController;
 use App\Http\Controllers\LaporanBankController;
 use App\Http\Controllers\MainPageController;
+use App\Http\Controllers\OtpVerificationController;
 use App\Http\Controllers\PenjualanController;
 use App\Http\Controllers\TransaksiBankController;
 
@@ -56,53 +58,103 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PlanController;
 use App\Http\Controllers\PosController;
 use App\Http\Controllers\ProfileTokoController;
+use App\Http\Controllers\QrisManualController;
 use App\Http\Controllers\ReturController;
 use App\Http\Controllers\SaldoGudangController;
 use App\Http\Controllers\StokHistoryController;
 use App\Http\Controllers\StokOpnameController;
+use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 
 /*
 |--------------------------------------------------------------------------
 | PUBLIC ROUTES (Tanpa Login)
 |--------------------------------------------------------------------------
 */
+// Public & Landing
 Route::get('/', [LandingController::class, 'index'])->name('landing.index');
 Route::get('/pricing', [LandingController::class, 'pricing'])->name('landing.pricing');
 Route::get('/kebijakan-privasi', function () {
     return view('legal.kebijakan-privasi');
 })->name('kebijakan-privasi');
-
 Route::get('/syarat-ketentuan', function () {
     return view('legal.syarat-ketentuan');
 })->name('syarat-ketentuan');
 
-Route::get('/register-agen', [TenantController::class, 'showRegister'])
-    ->name('agen.register')
-    ->middleware('guest'); // ✅ Hanya untuk yang belum login
-Route::post('/register-agen', [TenantController::class, 'storeRegister'])->name('agen.store');
-
-Route::get('/checkout/{plan}', [PaymentController::class, 'checkout'])->name('checkout');
-Route::post('/pay', [PaymentController::class, 'pay'])->name('pay');
-Route::get('/pay', fn() => redirect()->route('agen.register'));
-Route::get('/payment/finish', [PaymentController::class, 'finish'])->name('payment.finish');
-Route::post('/midtrans/notification', [PaymentController::class, 'notification'])
-    ->name('midtrans.notification')
-    ->withoutMiddleware(['verify.csrf.token']);
-
-Route::middleware(['guest.redirect', 'prevent-back'])->group(function () {
-    Route::get('/login', fn() => view('auth.login'))->name('login');
+// Registrasi Tenant (Hanya Guest)
+Route::middleware('guest')->group(function () {
+    Route::get('/register-agen', [TenantController::class, 'showRegister'])->name('agen.register');
+    Route::post('/register-agen', [TenantController::class, 'storeRegister'])->name('agen.store');
 });
 
-Route::get('/dashboard/pending', function () {
-    $tenant = auth()->user()->tenant;
+// Verifikasi OTP (Sudah login setelah register, tapi belum verifikasi email)
+Route::middleware('auth')->group(function () {
+    Route::get('/verify-otp', [OtpVerificationController::class, 'show'])->name('verification.notice');
+    Route::post('/verify-otp', [OtpVerificationController::class, 'verify'])
+        ->middleware('throttle:5,1')
+        ->name('otp.verify');
+    Route::post('/verify-otp/resend', [OtpVerificationController::class, 'resend'])
+        ->middleware('throttle:3,1')
+        ->name('otp.resend');
+});
 
-    // ✅ Cek pending ATAU suspended
-    if (!$tenant || !in_array($tenant->status_langganan, ['pending', 'suspended'])) {
-        return redirect()->route('dashboard');
-    }
+// Pembayaran Midtrans (Terkunci sebelum OTP terverifikasi)
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/checkout/{plan}', [PaymentController::class, 'checkout'])->name('checkout');
+    Route::post('/pay', [PaymentController::class, 'pay'])->name('pay');
+    Route::get('/pay', function (\Illuminate\Http\Request $request) {
+        $tenant = $request->user()->tenant;
 
-    return view('dashboard.pending', compact('tenant'));
-})->name('dashboard.pending');
+        return $tenant && $tenant->plan_id
+            ? redirect()->route('checkout', $tenant->plan_id)
+            : redirect()->route('landing.pricing');
+    });
+    Route::get('/payment/finish', [PaymentController::class, 'finish'])->name('payment.finish');
+});
+
+// Webhook Midtrans (Tetap terbuka tanpa auth, verified, & CSRF)
+Route::post('/midtrans/notification', [PaymentController::class, 'notification'])
+    ->name('midtrans.notification')
+    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class]);
+
+// ==========================================
+// QRIS MANUAL - PUBLIC ROUTES (sama seperti Midtrans)
+// ==========================================
+// Route::get('/payment/qris', [QrisManualController::class, 'show'])->name('qris.show');
+// Route::post('/payment/qris/upload', [QrisManualController::class, 'uploadBukti'])->name('qris.upload');
+// Route::get('/payment/qris/status/{orderId}', [QrisManualController::class, 'status'])->name('qris.status');
+// Route::get('/payment/qris/check/{orderId}', [QrisManualController::class, 'checkStatus'])->name('qris.check');
+
+
+// Route::middleware(['guest.redirect', 'prevent-back'])->group(function () {
+//     Route::get('/login', fn() => view('auth.login'))->name('login');
+// });
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/dashboard/pending', function () {
+        $user = auth()->user();
+        $tenant = $user?->tenant;
+
+        if (!$tenant) {
+            return redirect()->route('login');
+        }
+
+        // Hanya boleh ke dashboard jika benar-benar active & tidak locked
+        if (!$tenant->isLocked() && $tenant->status_langganan === 'active') {
+            return redirect()->route('dashboard');
+        }
+
+        // Eager load plan untuk blade
+        $tenant->loadMissing('plan');
+
+        $pendingQris = \App\Models\Pembayaran::where('tenant_id', $tenant->id_tenant)
+            ->where('metode', 'qris_manual')
+            ->whereIn('status', ['menunggu_verifikasi', 'pending', 'rejected'])
+            ->latest()
+            ->first();
+
+        return view('dashboard.pending', compact('tenant', 'pendingQris'));
+    })->name('dashboard.pending');
+});
 /*
 |--------------------------------------------------------------------------
 | DEVELOPER ROUTES (Tanpa check.tenant.active)
@@ -149,6 +201,14 @@ Route::middleware(['auth', 'role:developer'])->prefix('developer')->name('develo
     Route::post('/maintenance/enable', [MaintenanceController::class, 'enable'])->name('maintenance.enable');
     Route::post('/maintenance/disable', [MaintenanceController::class, 'disable'])->name('maintenance.disable');
     Route::post('/maintenance/toggle', [MaintenanceController::class, 'toggle'])->name('maintenance.toggle');
+
+    // QRIS Manual - Verifikasi
+    // Route::prefix('qris-verification')->name('qris.')->group(function () {
+    //     Route::get('/', [QrisVerificationController::class, 'index'])->name('index');
+    //     Route::get('/{id}', [QrisVerificationController::class, 'show'])->name('show');
+    //     Route::post('/{id}/approve', [QrisVerificationController::class, 'approve'])->name('approve');
+    //     Route::post('/{id}/reject', [QrisVerificationController::class, 'reject'])->name('reject');
+    // });
 });
 
 /*
@@ -366,7 +426,9 @@ Route::middleware(['auth', 'prevent-back'])->group(function () {
 | AUTH ROUTES (Breeze)
 |--------------------------------------------------------------------------
 */
-require __DIR__ . '/auth.php';
+Route::middleware('web')->group(function () {
+    require __DIR__ . '/auth.php';
+});
 
 Route::post('/deploy', function () {
     $secret = 'rahasia123';

@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\AkunPengeluaran;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class AkunPengeluaranController extends Controller
 {
@@ -27,23 +29,36 @@ class AkunPengeluaranController extends Controller
     {
         $tenantId = Auth::user()->tenant_id;
 
-        $request->validate([
-            'nama_akun' => 'required|string|max:255',
-            'keterangan' => 'nullable|string|max:255',
+        $request->merge([
+            'nama_akun' => trim((string) $request->nama_akun),
         ]);
 
-        // Cegah buat akun dengan nama master
-        $masterNames = ['PDAM', 'Listrik', 'Internet'];
-        if (in_array($request->nama_akun, $masterNames)) {
+        // Cek case-insensitive terhadap nama akun master
+        $masterNames = ['pdam', 'listrik', 'internet'];
+        $isMasterDb = AkunPengeluaran::whereNull('tenant_id')
+            ->whereRaw('LOWER(TRIM(nama_akun)) = ?', [strtolower($request->nama_akun)])
+            ->exists();
+
+        if (in_array(strtolower($request->nama_akun), $masterNames) || $isMasterDb) {
             return back()->with('error', 'Akun "' . $request->nama_akun . '" adalah data master dan tidak dapat dibuat ulang.')
                 ->withInput();
         }
 
+        $request->validate([
+            'nama_akun' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('akun_pengeluarans', 'nama_akun')->where(fn($q) => $q->where('tenant_id', $tenantId)),
+            ],
+            'keterangan' => 'nullable|string|max:255',
+        ]);
+
         AkunPengeluaran::create([
             'tenant_id' => $tenantId,
             'nama_akun' => $request->nama_akun,
-            'keterangan' => $request->keterangan ?? '-',
-            'datetime' => now(), // ✅ TAMBAHKAN INI
+            'keterangan' => $request->keterangan ?: '-',
+            'datetime' => now(),
         ]);
 
         return redirect()->route('data_master.akun_pengeluaran.index')
@@ -59,17 +74,36 @@ class AkunPengeluaranController extends Controller
                 ->orWhereNull('tenant_id');
         })->findOrFail($id);
 
-        // Cegah edit data master
         if (is_null($akun->tenant_id)) {
             return back()->with('error', 'Akun "' . $akun->nama_akun . '" adalah data master dan tidak dapat diubah.');
         }
 
+        $request->merge([
+            'nama_akun' => trim((string) $request->nama_akun),
+        ]);
+
+        $masterNames = ['pdam', 'listrik', 'internet'];
+        if (in_array(strtolower($request->nama_akun), $masterNames)) {
+            return back()->with('error', 'Nama "' . $request->nama_akun . '" hanya untuk data master.')
+                ->withInput();
+        }
+
         $request->validate([
-            'nama_akun' => 'required|string|max:255',
+            'nama_akun' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('akun_pengeluarans', 'nama_akun')
+                    ->where(fn($q) => $q->where('tenant_id', $tenantId))
+                    ->ignore($akun->id),
+            ],
             'keterangan' => 'nullable|string|max:255',
         ]);
 
-        $akun->update($request->only('nama_akun', 'keterangan'));
+        $akun->update([
+            'nama_akun' => $request->nama_akun,
+            'keterangan' => $request->keterangan ?: '-',
+        ]);
 
         return redirect()->route('data_master.akun_pengeluaran.index')
             ->with('success', 'Akun pengeluaran berhasil diupdate.');
@@ -84,12 +118,15 @@ class AkunPengeluaranController extends Controller
                 ->orWhereNull('tenant_id');
         })->findOrFail($id);
 
-        // Cegah hapus data master
         if (is_null($akun->tenant_id)) {
             return back()->with('error', 'Akun "' . $akun->nama_akun . '" adalah data master dan tidak dapat dihapus.');
         }
 
-        $akun->delete();
+        try {
+            $akun->delete();
+        } catch (QueryException $e) {
+            return back()->with('error', 'Akun pengeluaran tidak dapat dihapus karena masih digunakan dalam riwayat pengeluaran.');
+        }
 
         return redirect()->route('data_master.akun_pengeluaran.index')
             ->with('success', 'Akun pengeluaran berhasil dihapus.');

@@ -10,13 +10,7 @@
             class="bg-white rounded-xl sm:rounded-2xl shadow-sm sm:shadow-soft border border-slate-200/80 p-3.5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-5">
 
             <div class="flex items-center gap-3 sm:gap-4 shrink-0">
-                <div
-                    class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-indigo-50 flex items-center justify-center text-indigo-600 shrink-0">
-                    <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                    </svg>
-                </div>
+
                 <div>
                     <h1 class="text-base sm:text-xl font-extrabold text-slate-800 tracking-tight">Riwayat Stok</h1>
                     <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 sm:mt-1">Log pergerakan barang (Masuk, Keluar,

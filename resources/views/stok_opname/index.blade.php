@@ -3,114 +3,227 @@
 @section('title', 'Stok Opname')
 
 @section('container')
-    <div class="max-w-7xl mx-auto space-y-4 sm:space-y-6 pb-32 relative mt-4 sm:mt-7">
+    <div class="w-full max-w-full overflow-x-hidden space-y-4 sm:space-y-5 pb-20 mt-3 sm:mt-5">
 
-        {{-- ========== PAGE HEADER & ACTIONS ========== --}}
-        <div
-            class="bg-white rounded-xl sm:rounded-2xl shadow-sm sm:shadow-soft border border-slate-200/80 p-3.5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        {{-- Header --}}
+        <div class="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                <div class="flex items-start sm:items-center gap-3">
+                    <div>
+                        <h1 class="text-base sm:text-xl font-extrabold text-slate-950 tracking-tight">
+                            Stok Opname
+                        </h1>
+                        <p class="hidden sm:block text-xs sm:text-sm text-slate-500 mt-0.5 font-medium">
+                            Kertas kerja, hitung fisik, dan penyesuaian stok per cabang.
+                        </p>
+                    </div>
+                </div>
 
-            <div class="flex items-center gap-3 sm:gap-4 shrink-0">
-                <div
-                    class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
-                    <svg class="w-5 h-5 sm:w-6 sm:h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4">
-                        </path>
+                <a href="{{ route('data_master.stok_opname.create') }}"
+                    class="touch-manipulation w-full sm:w-auto inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold px-4 sm:px-5 py-2.5 rounded-xl text-sm shadow-sm transition-colors shrink-0">
+                    <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
                     </svg>
-                </div>
-                <div>
-                    <h1 class="text-base sm:text-xl font-extrabold text-slate-800 tracking-tight">Stok Opname</h1>
-                    <p class="text-[11px] sm:text-sm text-slate-500 mt-0.5 sm:mt-1">Pencatatan koreksi stok produk per
-                        cabang</p>
-                </div>
+                    <span>Buat Sesi Opname</span>
+                </a>
             </div>
-
-            <a href="{{ route('data_master.stok_opname.create') }}"
-                class="w-full sm:w-auto justify-center bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded-lg sm:rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition-all active:scale-95 shadow-sm">
-                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 4v16m8-8H4"></path>
-                </svg>
-                Buat Opname
-            </a>
         </div>
 
-        {{-- ========== ALERTS ========== --}}
         @if (session('success'))
-            <div
-                class="flex items-start gap-2.5 sm:gap-3 bg-emerald-50 border border-emerald-200/80 text-emerald-800 px-3 sm:px-4 py-3 sm:py-3.5 rounded-xl text-[11px] sm:text-sm font-medium animate-[fadeIn_0.3s_ease-out]">
-                <svg class="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 shrink-0 mt-0.5" fill="none" stroke="currentColor"
-                    viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                </svg>
-                <span>{{ session('success') }}</span>
+            <div id="alert-success"
+                class="flex items-center justify-between gap-3 bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3.5 rounded-2xl">
+                <div class="flex items-center gap-3">
+                    <svg class="w-5 h-5 shrink-0 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                        stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span class="text-xs sm:text-sm font-semibold">{{ session('success') }}</span>
+                </div>
+                <button type="button"
+                    class="text-emerald-700 hover:text-emerald-950 font-bold px-1.5 py-0.5 text-lg leading-none"
+                    data-dismiss-target="#alert-success" aria-label="Tutup">&times;</button>
             </div>
         @endif
 
-        {{-- ========== DATA CONTAINER ========== --}}
-        <div
-            class="bg-white lg:bg-transparent rounded-xl sm:rounded-2xl lg:shadow-soft lg:border lg:border-slate-200/80 overflow-hidden flex flex-col">
+        @if (session('error'))
+            <div id="alert-error"
+                class="flex items-center justify-between gap-3 bg-red-50 border border-red-300 text-red-900 px-4 py-3.5 rounded-2xl">
+                <div class="flex items-center gap-3">
+                    <svg class="w-5 h-5 shrink-0 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                        stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                            d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span class="text-xs sm:text-sm font-semibold">{{ session('error') }}</span>
+                </div>
+                <button type="button" class="text-red-700 hover:text-red-950 font-bold px-1.5 py-0.5 text-lg leading-none"
+                    data-dismiss-target="#alert-error" aria-label="Tutup">&times;</button>
+            </div>
+        @endif
 
-            {{-- Header Tabel (Hanya tampil di Desktop) --}}
-            <div class="hidden lg:flex p-4 border-b border-slate-100 items-center gap-2 bg-slate-50/50">
-                <svg class="w-5 h-5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M4 6h16M4 10h16M4 14h16M4 18h16"></path>
-                </svg>
-                <h3 class="font-bold text-slate-800 text-sm">Riwayat Stok Opname</h3>
+        {{-- Filter --}}
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+            <form method="GET" class="grid grid-cols-1 sm:grid-cols-4 gap-3.5 items-end">
+                <div>
+                    <label for="cabang_id" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Cabang
+                    </label>
+                    <select id="cabang_id" name="cabang_id"
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-950 font-semibold focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600 outline-none">
+                        <option value="semua">Semua Cabang</option>
+                        @foreach ($cabangs ?? [] as $cabang)
+                            <option value="{{ $cabang->id }}"
+                                {{ (string) request('cabang_id') === (string) $cabang->id ? 'selected' : '' }}>
+                                {{ $cabang->nama_cabang }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div>
+                    <label for="status" class="block text-xs font-bold text-slate-700 mb-1.5">
+                        Status Dokumen
+                    </label>
+                    <select id="status" name="status"
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-base sm:text-sm text-slate-950 font-semibold focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600 outline-none">
+                        <option value="">Semua Status</option>
+                        <option value="draft" {{ request('status') === 'draft' ? 'selected' : '' }}>Draft Hitung</option>
+                        <option value="approved" {{ request('status') === 'approved' ? 'selected' : '' }}>Disahkan</option>
+                    </select>
+                </div>
+
+                <div class="sm:col-span-2 flex items-center gap-2">
+                    <button type="submit"
+                        class="touch-manipulation flex-1 sm:flex-initial inline-flex items-center justify-center bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm transition-colors">
+                        Terapkan Filter
+                    </button>
+                    @if ((request()->filled('cabang_id') && request('cabang_id') !== 'semua') || request()->filled('status'))
+                        <a href="{{ route('data_master.stok_opname.index') }}"
+                            class="touch-manipulation inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-white border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 transition-colors">
+                            Reset
+                        </a>
+                    @endif
+                </div>
+            </form>
+        </div>
+
+        {{-- Daftar Sesi --}}
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-slate-50/60 flex items-center justify-between">
+                <h2 class="text-sm sm:text-base font-bold text-slate-900">Riwayat Sesi</h2>
+                <span class="text-xs font-bold text-slate-600 tabular-nums">
+                    {{ $opnames->total() }} Dokumen
+                </span>
             </div>
 
-            {{-- ========================================== --}}
-            {{-- 1. TAMPILAN DESKTOP (TABEL) --}}
-            {{-- ========================================== --}}
-            <div class="hidden lg:block overflow-x-auto bg-white">
-                <table class="w-full text-left border-collapse whitespace-nowrap">
+            {{-- Desktop Table --}}
+            <div class="hidden lg:block overflow-x-auto">
+                <table class="w-full text-left whitespace-nowrap">
                     <thead
-                        class="bg-slate-50/80 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                        class="bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-600 uppercase tracking-wider">
                         <tr>
-                            <th class="px-5 py-4 text-center w-12">No</th>
-                            <th class="px-5 py-4">Kode Opname</th>
-                            <th class="px-5 py-4">Tanggal</th>
-                            <th class="px-5 py-4">Cabang</th>
-                            <th class="px-5 py-4">User</th>
-                            <th class="px-5 py-4">Catatan</th>
-                            <th class="px-5 py-4 text-center">Aksi</th>
+                            <th class="px-5 py-3.5 text-center w-12">No</th>
+                            <th class="px-5 py-3.5">Kode</th>
+                            <th class="px-5 py-3.5">Tanggal</th>
+                            <th class="px-5 py-3.5">Cabang</th>
+                            <th class="px-5 py-3.5 text-center">Item / Selisih</th>
+                            <th class="px-5 py-3.5 text-right">Nilai Selisih</th>
+                            <th class="px-5 py-3.5 text-center">Status</th>
+                            <th class="px-5 py-3.5">Petugas</th>
+                            <th class="px-5 py-3.5 text-right">Aksi</th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-slate-100 text-sm">
-                        @php $noDesktop = 1; @endphp
-                        @forelse($opnames as $opname)
-                            <tr class="hover:bg-slate-50/60 transition-colors">
-                                <td class="px-5 py-3.5 text-center text-slate-500 font-medium">{{ $noDesktop++ }}</td>
+                    <tbody class="divide-y divide-slate-200/80 text-sm">
+                        @forelse($opnames as $index => $opname)
+                            @php
+                                $nilaiSelisih = (int) ($opname->total_nilai_selisih ?? 0);
+                                $selisihLabel =
+                                    $nilaiSelisih === 0
+                                        ? 'Rp 0'
+                                        : ($nilaiSelisih > 0
+                                            ? '+Rp ' . number_format($nilaiSelisih, 0, ',', '.')
+                                            : '-Rp ' . number_format(abs($nilaiSelisih), 0, ',', '.'));
+                                $selisihClass =
+                                    $nilaiSelisih < 0
+                                        ? 'text-red-600'
+                                        : ($nilaiSelisih > 0
+                                            ? 'text-emerald-700'
+                                            : 'text-slate-500');
+                            @endphp
+                            <tr class="hover:bg-slate-50/80 transition-colors">
+                                <td class="px-5 py-3.5 text-center text-slate-500 font-semibold tabular-nums">
+                                    {{ ($opnames->firstItem() ?? 1) + $index }}
+                                </td>
                                 <td class="px-5 py-3.5">
                                     <span
-                                        class="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-1 rounded-md border border-slate-200/60">{{ $opname->kode_opname }}</span>
+                                        class="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                                        {{ $opname->kode_opname }}
+                                    </span>
                                 </td>
-                                <td class="px-5 py-3.5 text-slate-600 font-medium">
-                                    {{ $opname->tanggal_opname->format('d M Y') }}</td>
-                                <td class="px-5 py-3.5 font-bold text-slate-800">{{ $opname->cabang->nama_cabang ?? '-' }}
+                                <td class="px-5 py-3.5 text-slate-800 font-medium tabular-nums">
+                                    {{ $opname->tanggal_opname ? $opname->tanggal_opname->locale('id')->translatedFormat('d M Y') : '-' }}
                                 </td>
-                                <td class="px-5 py-3.5 text-slate-600">{{ $opname->user->name ?? '-' }}</td>
-                                <td class="px-5 py-3.5 text-slate-500 text-xs truncate max-w-[200px]"
-                                    title="{{ $opname->catatan }}">{{ $opname->catatan ?: '-' }}</td>
+                                <td class="px-5 py-3.5 font-bold text-slate-950">
+                                    {{ $opname->cabang->nama_cabang ?? '-' }}
+                                </td>
+                                <td class="px-5 py-3.5 text-center tabular-nums">
+                                    <span class="font-bold text-slate-950">{{ $opname->details_count ?? 0 }}</span>
+                                    <span class="text-xs text-slate-500">item</span>
+                                    @if (($opname->selisih_count ?? 0) > 0)
+                                        <span
+                                            class="ml-1.5 inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-red-50 text-red-700 border border-red-200">
+                                            {{ $opname->selisih_count }} selisih
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="px-5 py-3.5 text-right font-bold tabular-nums text-xs {{ $selisihClass }}">
+                                    {{ $selisihLabel }}
+                                </td>
                                 <td class="px-5 py-3.5 text-center">
-                                    <a href="{{ route('data_master.stok_opname.show', $opname->kode_opname) }}"
-                                        class="inline-flex items-center justify-center px-3 py-1.5 bg-blue-50 border border-blue-200 text-blue-600 rounded-lg text-xs font-bold hover:bg-blue-100 transition-colors shadow-sm active:scale-95">
-                                        Lihat Detail
-                                    </a>
+                                    @if ($opname->status === 'approved')
+                                        <span
+                                            class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                            Disahkan
+                                        </span>
+                                    @else
+                                        <span
+                                            class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                                            Draft Hitung
+                                        </span>
+                                    @endif
+                                </td>
+                                <td class="px-5 py-3.5 text-slate-700 font-medium">
+                                    {{ $opname->user->name ?? '-' }}
+                                </td>
+                                <td class="px-5 py-3.5 text-right">
+                                    <div class="inline-flex items-center justify-end gap-1.5">
+                                        @if ($opname->status === 'draft')
+                                            <a href="{{ route('data_master.stok_opname.kertas_kerja', $opname->kode_opname) }}"
+                                                target="_blank"
+                                                class="inline-flex items-center px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors">
+                                                Cetak KKSO
+                                            </a>
+                                            <a href="{{ route('data_master.stok_opname.edit', $opname->kode_opname) }}"
+                                                class="inline-flex items-center px-3 py-1.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition-colors">
+                                                Input Fisik
+                                            </a>
+                                        @else
+                                            <a href="{{ route('data_master.stok_opname.pdf', $opname->kode_opname) }}"
+                                                class="inline-flex items-center px-3 py-1.5 bg-white border border-slate-300 text-slate-800 rounded-xl text-xs font-bold hover:bg-slate-50 transition-colors">
+                                                PDF
+                                            </a>
+                                            <a href="{{ route('data_master.stok_opname.show', $opname->kode_opname) }}"
+                                                class="inline-flex items-center px-3 py-1.5 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 transition-colors">
+                                                Detail
+                                            </a>
+                                        @endif
+                                    </div>
                                 </td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7" class="px-5 py-16 text-center">
-                                    <div class="flex flex-col items-center justify-center text-slate-400">
-                                        <svg class="w-10 h-10 mb-3 text-slate-300" fill="none" stroke="currentColor"
-                                            viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                                d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                                        </svg>
-                                        <p class="font-medium text-slate-600">Belum ada data stok opname</p>
-                                    </div>
+                                <td colspan="9" class="px-5 py-12 text-center text-slate-500 text-sm font-medium">
+                                    Belum ada sesi stok opname. Klik <strong>Buat Sesi Opname</strong> untuk memulai.
                                 </td>
                             </tr>
                         @endforelse
@@ -118,140 +231,90 @@
                 </table>
             </div>
 
-            {{-- ========================================== --}}
-            {{-- 2. TAMPILAN MOBILE (CLEAN CARDS) --}}
-            {{-- ========================================== --}}
-            <div class="block lg:hidden bg-slate-50/50 p-3 sm:p-4 rounded-xl border border-slate-200/80 space-y-3">
-                @php $noMobile = 1; @endphp
+            {{-- Mobile Cards --}}
+            <div class="block lg:hidden p-3.5 space-y-3 bg-slate-50/50">
                 @forelse($opnames as $opname)
-                    <!-- Single Card -->
-                    <div class="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm relative">
-
-                        {{-- Header Card: No & Kode Opname --}}
-                        <div class="flex items-center justify-between mb-2.5 pb-2.5 border-b border-slate-100">
-                            <div class="flex items-center gap-2">
-                                <span
-                                    class="bg-slate-800 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shrink-0">#{{ $noMobile++ }}</span>
-                                <span
-                                    class="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-200/60">{{ $opname->kode_opname }}</span>
-                            </div>
-
-                            {{-- Tanggal --}}
-                            <span class="text-[10px] font-bold text-slate-500 flex items-center gap-1">
-                                <svg class="w-3 h-3 text-slate-400" fill="none" stroke="currentColor"
-                                    viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z">
-                                    </path>
-                                </svg>
-                                {{ $opname->tanggal_opname->format('d M Y') }}
+                    @php
+                        $nilaiSelisih = (int) ($opname->total_nilai_selisih ?? 0);
+                        $selisihLabel =
+                            $nilaiSelisih > 0
+                                ? '+Rp ' . number_format($nilaiSelisih, 0, ',', '.')
+                                : '-Rp ' . number_format(abs($nilaiSelisih), 0, ',', '.');
+                        $selisihClass = $nilaiSelisih < 0 ? 'text-red-600' : 'text-emerald-700';
+                    @endphp
+                    <div class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between pb-2.5 border-b border-slate-200/80">
+                            <span
+                                class="font-mono text-xs font-bold text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">
+                                {{ $opname->kode_opname }}
                             </span>
+                            @if ($opname->status === 'approved')
+                                <span
+                                    class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                    Disahkan
+                                </span>
+                            @else
+                                <span
+                                    class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-800 border border-amber-300">
+                                    Draft Hitung
+                                </span>
+                            @endif
                         </div>
 
-                        {{-- Body: Cabang & User --}}
-                        <div class="mb-3 space-y-1">
-                            <h3 class="font-bold text-slate-800 text-sm leading-tight">
-                                {{ $opname->cabang->nama_cabang ?? '-' }}</h3>
-                            <div class="flex items-center text-[10px] text-slate-500 gap-1.5">
-                                <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path>
-                                </svg>
-                                <span>Petugas: <span
-                                        class="font-semibold text-slate-700">{{ $opname->user->name ?? '-' }}</span></span>
-                            </div>
+                        <div>
+                            <h3 class="font-bold text-slate-950 text-sm">{{ $opname->cabang->nama_cabang ?? '-' }}</h3>
+                            <p class="text-xs text-slate-500 mt-0.5">
+                                {{ $opname->tanggal_opname ? $opname->tanggal_opname->locale('id')->translatedFormat('d M Y') : '-' }}
+                                &bull; {{ $opname->user->name ?? '-' }}
+                            </p>
+                            <p class="text-xs font-bold text-slate-800 mt-1.5 tabular-nums">
+                                {{ $opname->details_count ?? 0 }} Produk
+                                @if (($opname->selisih_count ?? 0) > 0)
+                                    <span class="text-red-600 ml-1">({{ $opname->selisih_count }} selisih)</span>
+                                @endif
+                            </p>
+                            @if ($nilaiSelisih !== 0)
+                                <p class="text-xs font-bold mt-0.5 tabular-nums {{ $selisihClass }}">
+                                    Selisih: {{ $selisihLabel }}
+                                </p>
+                            @endif
                         </div>
 
-                        {{-- Catatan --}}
-                        @if ($opname->catatan)
-                            <div class="mb-3 bg-slate-50/80 p-2 rounded-lg border border-slate-100">
-                                <p class="text-[10px] text-slate-600 line-clamp-2 italic">"{{ $opname->catatan }}"</p>
-                            </div>
-                        @endif
-
-                        {{-- Footer Card: Button Detail --}}
-                        <div class="pt-2 border-t border-dashed border-slate-200">
-                            <a href="{{ route('data_master.stok_opname.show', $opname->kode_opname) }}"
-                                class="w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-blue-50 text-blue-600 rounded-lg text-xs font-bold hover:bg-blue-100 transition-colors shadow-sm active:scale-95 border border-blue-200">
-                                <span>Lihat Rincian Opname</span>
-                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                        d="M9 5l7 7-7 7"></path>
-                                </svg>
-                            </a>
+                        <div class="pt-2.5 border-t border-slate-200/80 flex items-center gap-2">
+                            @if ($opname->status === 'draft')
+                                <a href="{{ route('data_master.stok_opname.kertas_kerja', $opname->kode_opname) }}"
+                                    target="_blank"
+                                    class="touch-manipulation flex-1 text-center px-3 py-2 bg-white border border-slate-300 text-slate-800 rounded-xl text-xs font-bold">
+                                    Cetak KKSO
+                                </a>
+                                <a href="{{ route('data_master.stok_opname.edit', $opname->kode_opname) }}"
+                                    class="touch-manipulation flex-1 text-center px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold">
+                                    Input Fisik
+                                </a>
+                            @else
+                                <a href="{{ route('data_master.stok_opname.pdf', $opname->kode_opname) }}"
+                                    class="touch-manipulation px-3.5 py-2 bg-white border border-slate-300 text-slate-800 rounded-xl text-xs font-bold">
+                                    PDF
+                                </a>
+                                <a href="{{ route('data_master.stok_opname.show', $opname->kode_opname) }}"
+                                    class="touch-manipulation flex-1 text-center px-3 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold">
+                                    Detail
+                                </a>
+                            @endif
                         </div>
                     </div>
                 @empty
-                    <div class="py-10 text-center flex flex-col items-center">
-                        <svg class="w-10 h-10 mb-2 text-slate-300" fill="none" stroke="currentColor"
-                            viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
-                                d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>
-                        </svg>
-                        <p class="font-medium text-slate-500 text-xs">Belum ada data stok opname</p>
+                    <div class="py-10 text-center text-xs font-medium text-slate-500">
+                        Belum ada data stok opname.
                     </div>
                 @endforelse
             </div>
+
+            @if ($opnames->hasPages())
+                <div class="px-4 sm:px-5 py-3.5 border-t border-slate-200 bg-white">
+                    {{ $opnames->links() }}
+                </div>
+            @endif
         </div>
     </div>
-
-    {{-- ========== SMART SCROLL ARROW (MOBILE ONLY) ========== --}}
-    <button id="smartScrollBtn"
-        class="lg:hidden fixed bottom-24 right-5 z-[40] bg-blue-600/95 backdrop-blur-sm hover:bg-blue-700 text-white w-10 h-10 rounded-full shadow-[0_4px_12px_rgba(37,99,235,0.4)] flex items-center justify-center transition-transform active:scale-90">
-        <svg id="scrollIcon" class="w-5 h-5 transition-transform duration-300 ease-in-out" fill="none"
-            stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 14l-7 7m0 0l-7-7m7 7V3">
-            </path>
-        </svg>
-    </button>
-
-    {{-- Style Animation & Script Scroll --}}
-    <style>
-        @keyframes fadeIn {
-            from {
-                opacity: 0;
-                transform: translateY(-4px);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateY(0);
-            }
-        }
-    </style>
-
-    <script>
-        document.addEventListener("DOMContentLoaded", function() {
-            const scrollBtn = document.getElementById('smartScrollBtn');
-            const scrollIcon = document.getElementById('scrollIcon');
-
-            if (scrollBtn && scrollIcon) {
-                let isPointingDown = true;
-
-                window.addEventListener('scroll', () => {
-                    if (window.scrollY > 300) {
-                        scrollIcon.style.transform = 'rotate(180deg)';
-                        isPointingDown = false;
-                    } else {
-                        scrollIcon.style.transform = 'rotate(0deg)';
-                        isPointingDown = true;
-                    }
-                });
-
-                scrollBtn.addEventListener('click', () => {
-                    if (isPointingDown) {
-                        window.scrollTo({
-                            top: document.body.scrollHeight,
-                            behavior: 'smooth'
-                        });
-                    } else {
-                        window.scrollTo({
-                            top: 0,
-                            behavior: 'smooth'
-                        });
-                    }
-                });
-            }
-        });
-    </script>
 @endsection

@@ -3,9 +3,13 @@
 namespace App\Http\Controllers\Developer;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 class MaintenanceController extends Controller
 {
@@ -14,71 +18,86 @@ class MaintenanceController extends Controller
      */
     public function index()
     {
-        // Cek apakah maintenance mode aktif
         $isDown = app()->isDownForMaintenance();
-
-        // Ambil pesan maintenance dari file (kalau ada)
-        $maintenanceMessage = 'Sistem sedang maintenance. Silakan kembali nanti.';
+        $maintenanceMessage = 'Sistem sedang dalam pemeliharaan rutin. Silakan coba beberapa saat lagi.';
+        $downSince = null;
 
         if ($isDown) {
-            $data = json_decode(file_get_contents(storage_path('framework/down')), true);
+            $data = app()->maintenanceMode()->data();
             $maintenanceMessage = $data['message'] ?? $maintenanceMessage;
+            $secret = $data['secret'] ?? Str::random(24);
+
+            if (!empty($data['time'])) {
+                $downSince = \Carbon\Carbon::createFromTimestamp($data['time'])
+                    ->locale('id')
+                    ->translatedFormat('d M Y, H:i');
+            }
+        } else {
+            // Buat token acak SEBELUM diaktifkan agar developer sudah tahu & bisa menyalinnya dulu
+            $secret = Str::random(24);
         }
 
-        return view('developer.maintenance', compact('isDown', 'maintenanceMessage'));
+        $bypassUrl = url('/' . ltrim($secret, '/'));
+
+        return view('developer.maintenance', compact(
+            'isDown',
+            'maintenanceMessage',
+            'secret',
+            'bypassUrl',
+            'downSince'
+        ));
     }
 
     /**
-     * Aktifkan maintenance mode
+     * Aktifkan maintenance mode menggunakan secret yang sudah ditampilkan di form
      */
     public function enable(Request $request)
     {
+        if (Auth::user()?->role !== 'developer') {
+            return back()->with('error', 'Anda tidak memiliki akses untuk mengubah mode pemeliharaan.');
+        }
+
         $request->validate([
-            'message' => 'nullable|string|max:255',
+            'message' => ['required', 'string', 'max:255'],
+            'secret' => ['required', 'alpha_dash', 'min:8', 'max:64'],
         ]);
 
-        if (Auth::user()->role !== 'developer') {
-            return back()->with('error', 'Anda tidak memiliki akses.');
+        $wasDown = app()->isDownForMaintenance();
+        $message = trim($request->input('message'));
+        $secret = trim($request->input('secret'));
+
+        if ($wasDown) {
+            $data = app()->maintenanceMode()->data();
+            $secret = $data['secret'] ?? $secret;
+            $data['message'] = $message;
+            $data['secret'] = $secret;
+            app()->maintenanceMode()->activate($data);
+
+            ActivityLog::log('maintenance', 'system', 'Pesan maintenance diperbarui oleh ' . Auth::user()->name);
+
+            return back()->with('success', 'Pesan maintenance berhasil diperbarui.');
         }
 
-        if (app()->isDownForMaintenance()) {
-            Artisan::call('up');
-        }
-
-        $message = $request->input('message') ?: 'Sistem sedang maintenance. Silakan kembali nanti.';
-
-        // Gunakan secret supaya developer bisa bypass
-        $secret = 'developer-omzetly.id';   // boleh diganti sendiri
-
+        // Aktifkan maintenance mode dengan secret dari form
         Artisan::call('down', [
             '--retry' => 60,
             '--secret' => $secret,
         ]);
 
-        // Simpan pesan custom
-        $downFile = storage_path('framework/down');
-        if (file_exists($downFile)) {
-            $data = json_decode(file_get_contents($downFile), true) ?? [];
-            $data['message'] = $message;
-            file_put_contents($downFile, json_encode($data, JSON_PRETTY_PRINT));
-        }
+        // Simpan pesan custom (kompatibel driver file maupun database)
+        $data = app()->maintenanceMode()->data();
+        $data['message'] = $message;
+        $data['secret'] = $secret;
+        app()->maintenanceMode()->activate($data);
 
-        // Hapus session non-developer (opsional)
-        $sessions = glob(storage_path('framework/sessions/*'));
-        foreach ($sessions as $session) {
-            $data = file_get_contents($session);
-            if (!str_contains($data, '"role";s:9:"developer"')) {
-                @unlink($session);
-            }
-        }
+        // Akhiri sesi pengguna lain kecuali sesi developer saat ini
+        $this->terminateOtherSessions();
 
-        \App\Models\ActivityLog::log(
-            'maintenance',
-            'system',
-            'Maintenance mode diaktifkan oleh ' . Auth::user()->name
-        );
+        ActivityLog::log('maintenance', 'system', 'Maintenance mode diaktifkan oleh ' . Auth::user()->name);
 
-        return back()->with('success', '✅ Maintenance mode diaktifkan. Developer bisa bypass dengan secret.');
+        // Redirect langsung ke URL secret agar middleware Laravel memasang cookie bypass yang valid
+        return redirect('/' . ltrim($secret, '/'))
+            ->with('success', 'Maintenance mode aktif. Browser ini otomatis terhubung menggunakan bypass.');
     }
 
     /**
@@ -86,64 +105,43 @@ class MaintenanceController extends Controller
      */
     public function disable()
     {
-        // ✅ Hanya developer yang bisa
-        if (Auth::user()->role !== 'developer') {
-            return back()->with('error', 'Anda tidak memiliki akses.');
+        if (Auth::user()?->role !== 'developer') {
+            return back()->with('error', 'Anda tidak memiliki akses untuk mengubah mode pemeliharaan.');
         }
 
         if (!app()->isDownForMaintenance()) {
-            return back()->with('warning', 'Maintenance mode sudah tidak aktif.');
+            return back()->with('error', 'Maintenance mode sudah dalam keadaan nonaktif.');
         }
 
-        // Matikan maintenance mode
         Artisan::call('up');
 
-        // Log aktivitas
-        \App\Models\ActivityLog::log('maintenance', 'system', 'Maintenance mode dinonaktifkan oleh ' . Auth::user()->name);
+        ActivityLog::log('maintenance', 'system', 'Maintenance mode dinonaktifkan oleh ' . Auth::user()->name);
 
-        return back()->with('success', '✅ Maintenance mode dinonaktifkan. Sistem kembali online.');
+        return back()->with('success', 'Maintenance mode dinonaktifkan. Sistem kembali online.');
     }
 
     /**
-     * Toggle maintenance mode (ON/OFF)
+     * Akhiri sesi pengguna lain tanpa memutus sesi developer saat ini
      */
-    public function toggle(Request $request)
+    private function terminateOtherSessions(): void
     {
-        if (Auth::user()->role !== 'developer') {
-            return back()->with('error', 'Anda tidak memiliki akses.');
-        }
+        $currentSessionId = session()->getId();
+        $driver = config('session.driver');
 
-        if (app()->isDownForMaintenance()) {
-            // Matikan
-            Artisan::call('up');
-            $message = 'Maintenance mode dinonaktifkan.';
-            $status = 'off';
-        } else {
-            // Nyalakan
-            $msg = $request->input('message') ?: 'Sistem sedang maintenance. Silakan kembali nanti.';
-
-            Artisan::call('down', [
-                '--retry' => 60,
-            ]);
-
-            // Simpan pesan custom
-            $downFile = storage_path('framework/down');
-            if (file_exists($downFile)) {
-                $data = json_decode(file_get_contents($downFile), true) ?? [];
-                $data['message'] = $msg;
-                file_put_contents($downFile, json_encode($data, JSON_PRETTY_PRINT));
+        if ($driver === 'file') {
+            $sessionDir = storage_path('framework/sessions');
+            if (File::isDirectory($sessionDir)) {
+                foreach (File::files($sessionDir) as $file) {
+                    if ($file->getFilename() !== $currentSessionId) {
+                        @unlink($file->getPathname());
+                    }
+                }
             }
-
-            $message = 'Maintenance mode diaktifkan.';
-            $status = 'on';
+        } elseif ($driver === 'database') {
+            $table = config('session.table', 'sessions');
+            DB::table($table)
+                ->where('id', '!=', $currentSessionId)
+                ->delete();
         }
-
-        \App\Models\ActivityLog::log(
-            'maintenance',
-            'system',
-            "Maintenance mode {$status} oleh " . Auth::user()->name
-        );
-
-        return back()->with('success', '✅ ' . $message);
     }
 }

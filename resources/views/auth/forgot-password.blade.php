@@ -1,110 +1,196 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light only">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Lupa Password | Omzetly.id</title>
 
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="icon" href="{{ asset('assets/images/logo/omzetly.png') }}" type="image/png">
 
-    <link rel="icon" href="{{ asset('assets/images/favicon.ico') }}" type="image/png">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ["Inter", "ui-sans-serif", "system-ui"]
+                    }
+                }
+            }
+        }
+    </script>
 
-    @if (app()->isProduction())
-        <script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config={theme:{extend:{fontFamily:{sans:["Figtree","Poppins","ui-sans-serif","system-ui"]}}}}</script>
-    @else
-        <script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config={theme:{extend:{fontFamily:{sans:["Figtree","Poppins","ui-sans-serif","system-ui"]}}}}</script>
-    @endif
+    <style>
+        :root {
+            color-scheme: light only;
+        }
+
+        body {
+            font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .bg-grid-pattern {
+            background-size: 40px 40px;
+            background-image:
+                linear-gradient(to right, rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+            mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 50%, transparent 100%);
+            -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 50%, transparent 100%);
+        }
+    </style>
 </head>
 
-<body class="font-[Poppins] bg-gradient-to-br from-blue-50 to-blue-100 dark:from-gray-900 dark:to-gray-800">
+<body
+    class="relative font-sans bg-slate-50/70 min-h-dvh text-slate-900 antialiased selection:bg-blue-600 selection:text-white flex items-center justify-center px-4 py-10 sm:px-6">
 
-    <section class="flex flex-col items-center justify-center min-h-screen px-6 py-10">
+    {{-- Tekstur Grid Halus --}}
+    <div class="pointer-events-none fixed inset-0 bg-grid-pattern"></div>
 
-        <div
-            class="w-full max-w-md bg-white/80 backdrop-blur-md rounded-2xl shadow-lg dark:bg-gray-800/80 p-8 border border-white/20">
-            <div class="flex flex-col items-center mb-8">
-                <img class="h-24" src="{{ asset('assets/images/logo/favicon.png') }}" alt="logo">
-                <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Lupa Password</h1>
-                <p class="text-gray-500 dark:text-gray-400 text-sm mt-1">Masukkan username atau email untuk reset
-                    password</p>
+    <div class="relative w-full max-w-[460px]">
+
+        {{-- Logo & Nama Brand --}}
+        <a href="/" class="inline-flex items-center justify-center w-full gap-3 mb-7 group">
+            <div
+                class="h-12 w-12 rounded-xl overflow-hidden border border-slate-300 bg-white flex items-center justify-center shrink-0 transition group-hover:scale-105">
+                <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Omzetly.id"
+                    class="h-full w-full object-contain">
+            </div>
+            <span class="text-3xl font-extrabold tracking-tight text-slate-950">
+                Omzetly<span class="text-blue-600">.id</span>
+            </span>
+        </a>
+
+        {{-- Kartu Form --}}
+        <div class="rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-8 shadow-sm">
+
+            {{-- Header Form --}}
+            <div class="mb-6 text-center">
+                <h1 class="text-2xl sm:text-[1.75rem] font-extrabold tracking-tight text-slate-950">
+                    Reset Password
+                </h1>
+                <p class="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
+                    Masukkan username atau email pemilik toko untuk mengirim link atur ulang password.
+                </p>
             </div>
 
+            {{-- Session Status (Berhasil kirim email) --}}
             @if (session('status'))
                 <div
-                    class="mb-4 bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg text-sm flex items-center gap-2">
-                    <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                    </svg>
-                    {{ session('status') }}
+                    class="px-4 py-3.5 mb-6 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-sm font-medium space-y-2">
+                    <div class="flex items-start gap-3">
+                        <svg class="w-5 h-5 mt-0.5 shrink-0 text-emerald-600" fill="none" stroke="currentColor"
+                            viewBox="0 0 24 24" stroke-width="2.2">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span>{{ session('status') }}</span>
+                    </div>
+
+                    {{-- Tampil otomatis saat APP_ENV=local untuk testing --}}
+                    @if (session('reset_link'))
+                        <div class="pt-2 border-t border-emerald-200/80 text-xs space-y-1.5">
+                            @if (session('user_info'))
+                                <p class="font-bold text-slate-900">{{ session('user_info') }}</p>
+                            @endif
+                            <a href="{{ session('reset_link') }}"
+                                class="block break-all text-blue-700 hover:text-blue-800 underline font-semibold">
+                                {{ session('reset_link') }}
+                            </a>
+                        </div>
+                    @endif
                 </div>
             @endif
 
+            {{-- Error --}}
             @if (session('error'))
                 <div
-                    class="mb-4 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm flex items-center gap-2">
-                    <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                    class="flex items-start gap-3 px-4 py-3.5 mb-6 rounded-xl bg-red-50 border border-red-300 text-red-800 text-sm font-medium">
+                    <svg class="w-5 h-5 mt-0.5 shrink-0 text-red-600" fill="none" stroke="currentColor"
+                        viewBox="0 0 24 24" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round"
                             d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                     </svg>
-                    {{ session('error') }}
+                    <span>{{ session('error') }}</span>
                 </div>
             @endif
 
-            @if (session('reset_link'))
-                <div class="mb-4 bg-yellow-50 border border-yellow-200 text-yellow-800 px-4 py-3 rounded-lg text-sm">
-                    <p class="font-bold mb-2">🔧 Development Mode - Link Reset:</p>
-                    @if (session('user_info'))
-                        <p class="text-xs text-yellow-700 mb-2">{{ session('user_info') }}</p>
-                    @endif
-                    <a href="{{ session('reset_link') }}" class="text-blue-600 underline break-all text-xs font-mono">
-                        {{ session('reset_link') }}
-                    </a>
-                </div>
-            @endif
-
-            <form method="POST" action="{{ route('password.email') }}" class="space-y-6">
+            {{-- Form --}}
+            <form method="POST" action="{{ route('password.email') }}" class="space-y-5" id="forgotForm"
+                onsubmit="return handleForgot(this)">
                 @csrf
 
                 <div>
-                    <label for="login" class="block mb-2 text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label for="login" class="block text-sm sm:text-base font-semibold text-slate-900 mb-2">
                         Username atau Email
                     </label>
-                    <input type="text" name="login" id="login" value="{{ old('login') }}"
-                        class="w-full px-4 py-3 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition"
-                        placeholder="Masukkan username atau email" required autofocus>
-                    <x-input-error :messages="$errors->get('login')" class="mt-2" />
-                    <p class="text-xs text-gray-400 mt-1">
-                        * Email yang digunakan adalah email pemilik toko
-                    </p>
+                    <input type="text" name="login" id="login" value="{{ old('login') }}" required autofocus
+                        autocomplete="username"
+                        class="w-full px-4 py-3.5 rounded-xl border border-slate-300 bg-white text-slate-950 text-base font-medium placeholder:text-slate-400 placeholder:font-normal transition focus:outline-none focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600">
+                    <x-input-error :messages="$errors->get('login')" class="mt-2 text-sm font-medium text-red-600" />
                 </div>
 
-                <button type="submit"
-                    class="w-full py-3 text-white font-semibold bg-blue-600 hover:bg-blue-700 rounded-lg shadow-md transition transform active:scale-[0.98] focus:ring-4 focus:ring-blue-300 focus:outline-none">
-                    Kirim Link Reset
+                <button type="submit" id="btnForgot"
+                    class="touch-manipulation w-full flex items-center justify-center gap-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold py-3.5 rounded-xl text-base shadow-sm transition-colors disabled:opacity-60 disabled:cursor-not-allowed">
+                    <svg id="forgotSpinner" class="hidden w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor"
+                            stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor"
+                            d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                        </path>
+                    </svg>
+                    <span id="btnForgotText">Kirim Link Reset Password</span>
                 </button>
             </form>
 
-            <div class="mt-6 flex justify-center items-center">
-                <a href="{{ route('login') }}"
-                    class="flex items-center text-sm font-medium text-blue-600 hover:text-blue-700 transition">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24"
-                        stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-                    </svg>
-                    Kembali ke Login
-                </a>
+            {{-- Catatan Akun Kasir / Cabang --}}
+            <div
+                class="mt-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                <span class="font-semibold text-slate-800">Akun kasir / cabang:</span> Akun yang dibuat oleh pemilik
+                toko tidak terhubung ke email. Hubungi admin toko untuk mengatur ulang password.
             </div>
-
-            <p class="text-center text-[11px] text-gray-400 dark:text-gray-500 mt-6 tracking-wide">
-                © {{ date('Y') }} Omzetly.id. ALL RIGHTS RESERVED.
-            </p>
         </div>
-    </section>
+
+        {{-- Footer Link --}}
+        <div class="mt-6 text-center">
+            <a href="{{ route('login') }}"
+                class="inline-flex items-center text-sm sm:text-base font-semibold text-blue-600 hover:underline">
+                &larr; Kembali ke Halaman Masuk
+            </a>
+        </div>
+    </div>
+
+    <script>
+        function handleForgot(form) {
+            const btn = document.getElementById('btnForgot');
+            const spinner = document.getElementById('forgotSpinner');
+            const text = document.getElementById('btnForgotText');
+
+            if (!btn || btn.disabled) return false;
+
+            btn.disabled = true;
+            if (spinner) spinner.classList.remove('hidden');
+            if (text) text.textContent = 'Mengirim...';
+
+            return true;
+        }
+
+        window.addEventListener('pageshow', function() {
+            const btn = document.getElementById('btnForgot');
+            const spinner = document.getElementById('forgotSpinner');
+            const text = document.getElementById('btnForgotText');
+
+            if (btn) btn.disabled = false;
+            if (spinner) spinner.classList.add('hidden');
+            if (text) text.textContent = 'Kirim Link Reset Password';
+        });
+    </script>
 </body>
 
 </html>

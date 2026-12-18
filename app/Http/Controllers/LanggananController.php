@@ -4,14 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Models\Pembayaran;
 use App\Models\Plan;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
+use Midtrans\Config;
+use Midtrans\Transaction;
 
 class LanggananController extends Controller
 {
     public function index()
     {
-        // ✅ Konsisten: ambil tenant langsung + eager load plan
         $user = Auth::user();
         $tenant = $user->tenant()->with('plan')->first();
 
@@ -20,18 +23,28 @@ class LanggananController extends Controller
                 ->with('error', 'Data tenant tidak ditemukan.');
         }
 
+        // Blokir tenant baru yang belum menyelesaikan pembayaran pertama
+        if ($tenant->status_langganan === 'pending') {
+            return $tenant->plan_id
+                ? redirect()->route('checkout', $tenant->plan_id)
+                : redirect()->route('landing.pricing');
+        }
+
         $pembayarans = Pembayaran::where('tenant_id', $tenant->id_tenant)
+            ->where(function ($query) {
+                $query->where('status', '!=', 'cancelled')
+                    ->orWhere('metode', '!=', 'midtrans');
+            })
             ->orderBy('created_at', 'desc')
             ->get();
 
-        // ✅ Hanya dari database, bukan session
         $hasPendingPayment = $pembayarans->where('status', 'pending')->count() > 0;
 
-        // ✅ Cek apakah tenant expired
+        // Aktif hingga pukul 23:59:59 pada tanggal_berakhir (standar SaaS)
         $isExpired = $tenant->status_langganan === 'expired'
             || ($tenant->status_langganan === 'active'
                 && $tenant->tanggal_berakhir
-                && now()->greaterThan($tenant->tanggal_berakhir));
+                && now()->greaterThan(Carbon::parse($tenant->tanggal_berakhir)->endOfDay()));
 
         return view('status_langganan.index', compact(
             'tenant',
@@ -67,7 +80,7 @@ class LanggananController extends Controller
                     'status' => $p->status,
                     'metode' => $p->metode,
                     'jumlah' => $p->jumlah,
-                    'tanggal' => $p->created_at->format('d M Y H:i'),
+                    'tanggal' => $p->created_at->locale('id')->translatedFormat('d M Y H:i'),
                 ];
             }),
         ]);
@@ -76,14 +89,32 @@ class LanggananController extends Controller
     public function upgrade()
     {
         $tenant = Auth::user()->tenant;
-        $plans = Plan::where('is_active', true)->where('harga', '>', 0)->get();
+
+        if (!$tenant) {
+            return redirect()->route('login')
+                ->with('error', 'Data tenant tidak ditemukan.');
+        }
+
+        $plans = Plan::where('is_active', true)->where('harga', '>', 0)->orderBy('harga', 'asc')->get();
         return view('status_langganan.upgrade', compact('tenant', 'plans'));
     }
 
     public function prosesUpgrade(Request $request)
     {
-        $plan = Plan::findOrFail($request->plan_id);
+        $request->validate([
+            'plan_id' => 'required|integer|exists:plans,id',
+        ]);
+
         $tenant = Auth::user()->tenant;
+
+        if (!$tenant) {
+            return redirect()->route('login')
+                ->with('error', 'Data tenant tidak ditemukan.');
+        }
+
+        $plan = Plan::where('is_active', true)
+            ->where('harga', '>', 0)
+            ->findOrFail($request->plan_id);
 
         session([
             'pending_tenant_id' => $tenant->id_tenant,
@@ -105,15 +136,15 @@ class LanggananController extends Controller
                 ->with('error', 'Data tenant tidak ditemukan.');
         }
 
-        if (!$tenant->plan || $tenant->plan->harga == 0) {
+        if (!$tenant->plan || $tenant->plan->harga <= 0) {
             return back()->with('error', 'Paket gratis tidak perlu diperpanjang.');
         }
 
-        if (!$tenant->plan_id) {
-            return back()->with('error', 'Paket langganan tidak ditemukan. Silakan pilih paket.');
+        if (!$tenant->plan->is_active) {
+            return redirect()->route('upgrade')
+                ->with('error', 'Paket lama Anda sudah tidak tersedia. Silakan pilih paket aktif lainnya.');
         }
 
-        // ✅ Cek kalau sudah ada pending payment → arahkan ke checkout existing
         $existingPending = Pembayaran::where('tenant_id', $tenant->id_tenant)
             ->where('status', 'pending')
             ->latest()
@@ -130,7 +161,6 @@ class LanggananController extends Controller
                 ->with('info', 'Anda sudah memiliki tagihan yang belum dibayar.');
         }
 
-        // ✅ Tidak ada pending → buat session baru
         session([
             'pending_tenant_id' => $tenant->id_tenant,
             'upgrade_plan_id' => $tenant->plan_id,
@@ -139,41 +169,25 @@ class LanggananController extends Controller
         return redirect()->route('checkout', $tenant->plan_id);
     }
 
-    public function uploadBukti(Request $request)
-    {
-        $request->validate([
-            'pembayaran_id' => 'required|exists:pembayarans,id',
-            'bukti' => 'required|image|mimes:jpg,jpeg,png|max:2048',
-        ]);
-
-        $pembayaran = Pembayaran::where('tenant_id', Auth::user()->tenant_id)
-            ->findOrFail($request->pembayaran_id);
-
-        if ($request->hasFile('bukti')) {
-            $file = $request->file('bukti');
-            $filename = 'bukti_' . time() . '_' . $pembayaran->id . '.' . $file->extension();
-            $file->storeAs('public/bukti_pembayaran', $filename);
-
-            $pembayaran->update([
-                'bukti_pembayaran' => $filename,
-                'tanggal_bayar' => now(),
-            ]);
-        }
-
-        return back()->with('success', 'Bukti pembayaran berhasil diupload!');
-    }
-
     public function downloadInvoice($id)
     {
-        $pembayaran = Pembayaran::where('tenant_id', Auth::user()->tenant_id)->findOrFail($id);
         $tenant = Auth::user()->tenant;
 
+        if (!$tenant) {
+            return redirect()->route('login')
+                ->with('error', 'Data tenant tidak ditemukan.');
+        }
+
+        $pembayaran = Pembayaran::where('tenant_id', $tenant->id_tenant)
+            ->where('status', 'confirmed')
+            ->findOrFail($id);
+
         $pdf = \PDF::loadView('status_langganan.invoice', compact('pembayaran', 'tenant'));
-        return $pdf->download('invoice-' . $pembayaran->id . '.pdf');
+        return $pdf->download('invoice-' . ($pembayaran->order_id ?? $pembayaran->id) . '.pdf');
     }
 
     /**
-     * Batalkan tagihan pending
+     * Batalkan tagihan pending (tanpa menghapus jejak transaksi di database)
      */
     public function batalkan()
     {
@@ -183,22 +197,42 @@ class LanggananController extends Controller
             return back()->with('error', 'Data tenant tidak ditemukan.');
         }
 
-        // Hapus record pembayaran pending
-        Pembayaran::where('tenant_id', $tenant->id_tenant)
-            ->where('status', 'pending')
-            ->delete();
+        Config::$serverKey = config('midtrans.server_key');
+        Config::$isProduction = (bool) config('midtrans.is_production');
 
-        // Hapus session
+        $pendingPayments = Pembayaran::where('tenant_id', $tenant->id_tenant)
+            ->where('status', 'pending')
+            ->get();
+
+        foreach ($pendingPayments as $payment) {
+            if ($payment->order_id) {
+                try {
+                    $midtransStatus = Transaction::status($payment->order_id);
+                    $txStatus = $midtransStatus->transaction_status ?? 'pending';
+                    $fraudStatus = $midtransStatus->fraud_status ?? null;
+
+                    if (in_array($txStatus, ['settlement', 'capture']) && $fraudStatus !== 'deny') {
+                        return redirect()->route('payment.finish', ['order_id' => $payment->order_id]);
+                    }
+
+                    Transaction::cancel($payment->order_id);
+                } catch (\Exception $e) {
+                    Log::info('Skip Midtrans cancel saat batalkan tagihan: ' . $e->getMessage());
+                }
+            }
+
+            $payment->update([
+                'status' => 'cancelled',
+                'keterangan' => 'Dibatalkan oleh pengguna - Order: ' . ($payment->order_id ?? $payment->id),
+            ]);
+        }
+
         session()->forget([
             'pending_tenant_id',
             'pending_snap_token',
             'pending_order_id',
-            'upgrade_plan_id'
+            'upgrade_plan_id',
         ]);
-
-        // ✅ Jangan ubah status tenant — biarkan seperti sebelumnya
-        // Status tenant tetap: active, expired, trial, dll
-        // Hanya pembayaran pending yang dihapus
 
         return redirect()->route('status.langganan')
             ->with('success', 'Tagihan berhasil dibatalkan.');

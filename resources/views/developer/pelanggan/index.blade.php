@@ -1,82 +1,111 @@
 @extends('layouts.app')
 
-@section('title', 'Kelola Pelanggan')
+@section('title', 'Kelola Pelanggan | Omzetly.id')
 
 @section('container')
-    <div class="px-3 sm:px-6 lg:px-8 py-4 sm:py-6">
+    @php
+        $currentTab = request('tab');
+        $currentStatus = request('status');
+        $hasActiveFilter = request()->anyFilled(['search', 'plan', 'date_from', 'date_to', 'status', 'tab']);
+    @endphp
+
+    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 min-h-screen">
 
         {{-- Page Header --}}
-        <div class="mb-6 sm:mb-8">
-            <h1 class="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900 dark:text-white">
-                Kelola Pelanggan
-            </h1>
-            <p class="mt-1 sm:mt-2 text-sm sm:text-base text-gray-500 dark:text-gray-400">
-                Manajemen data pelanggan dan status langganan
-            </p>
+        <div
+            class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                    Kelola Pelanggan
+                </h1>
+                <p class="mt-1 text-sm text-slate-500">
+                    Manajemen akun agen BRILink, masa aktif paket langganan, dan akses dukungan teknis.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-2.5 shrink-0">
+                <a href="{{ route('developer.paket.index') }}"
+                    class="inline-flex items-center gap-2 px-4 py-2.5 bg-white border border-slate-300 text-slate-700 text-sm font-bold rounded-xl hover:bg-slate-50 transition shadow-sm">
+                    <span>Kelola Paket</span>
+                </a>
+            </div>
         </div>
 
-        {{-- Statistik --}}
-        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-4 mb-6">
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Total</p>
-                <p class="text-lg sm:text-xl lg:text-2xl font-bold text-gray-900 dark:text-white mt-0.5">
-                    {{ $stats['total'] }}</p>
-            </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Aktif</p>
-                <p class="text-lg sm:text-xl lg:text-2xl font-bold text-emerald-600 mt-0.5">{{ $stats['active'] }}</p>
-            </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Trial</p>
-                <p class="text-lg sm:text-xl lg:text-2xl font-bold text-amber-600 mt-0.5">{{ $stats['trial'] }}</p>
-            </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Expired</p>
-                <p class="text-lg sm:text-xl lg:text-2xl font-bold text-red-600 mt-0.5">{{ $stats['expired'] }}</p>
-            </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Trash</p>
-                <p class="text-lg sm:text-xl lg:text-2xl font-bold text-gray-500 mt-0.5">{{ $stats['trashed'] }}</p>
-            </div>
-            <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 p-3 sm:p-4">
-                <p class="text-xs sm:text-sm text-gray-500 dark:text-gray-400">Bulan Ini</p>
-                <p class="text-lg sm:text-xl lg:text-2xl font-bold text-blue-600 mt-0.5">{{ $stats['new_this_month'] }}</p>
+        {{-- Statistik Ringkas --}}
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+            <a href="{{ route('developer.pelanggan.index') }}"
+                class="bg-white rounded-2xl border p-4 shadow-sm transition {{ !$currentTab && !$currentStatus ? 'border-indigo-400 ring-1 ring-indigo-400' : 'border-slate-200 hover:border-slate-300' }}">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Toko</p>
+                <p class="text-2xl font-black text-slate-900 mt-1 tabular-nums">{{ $stats['total'] }}</p>
+            </a>
+
+            <a href="{{ route('developer.pelanggan.index', ['status' => 'active']) }}"
+                class="bg-white rounded-2xl border p-4 shadow-sm transition {{ $currentStatus === 'active' ? 'border-emerald-400 ring-1 ring-emerald-400 bg-emerald-50/30' : 'border-slate-200 hover:border-emerald-300' }}">
+                <p class="text-xs font-bold uppercase tracking-wider text-emerald-600">Aktif</p>
+                <p class="text-2xl font-black text-emerald-600 mt-1 tabular-nums">{{ $stats['active'] }}</p>
+            </a>
+
+            <a href="{{ route('developer.pelanggan.index', ['status' => 'trial']) }}"
+                class="bg-white rounded-2xl border p-4 shadow-sm transition {{ $currentStatus === 'trial' ? 'border-amber-400 ring-1 ring-amber-400 bg-amber-50/30' : 'border-slate-200 hover:border-amber-300' }}">
+                <p class="text-xs font-bold uppercase tracking-wider text-amber-600">Trial</p>
+                <p class="text-2xl font-black text-amber-600 mt-1 tabular-nums">{{ $stats['trial'] }}</p>
+            </a>
+
+            <a href="{{ route('developer.pelanggan.index', ['status' => 'expired']) }}"
+                class="bg-white rounded-2xl border p-4 shadow-sm transition {{ $currentStatus === 'expired' ? 'border-rose-400 ring-1 ring-rose-400 bg-rose-50/30' : 'border-slate-200 hover:border-rose-300' }}">
+                <p class="text-xs font-bold uppercase tracking-wider text-rose-600">Expired</p>
+                <p class="text-2xl font-black text-rose-600 mt-1 tabular-nums">{{ $stats['expired'] }}</p>
+            </a>
+
+            <a href="{{ route('developer.pelanggan.index', ['tab' => 'trash']) }}"
+                class="bg-white rounded-2xl border p-4 shadow-sm transition {{ $currentTab === 'trash' ? 'border-slate-400 ring-1 ring-slate-400 bg-slate-50' : 'border-slate-200 hover:border-slate-300' }}">
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-500">Trash</p>
+                <p class="text-2xl font-black text-slate-600 mt-1 tabular-nums">{{ $stats['trashed'] }}</p>
+            </a>
+
+            <div class="bg-white rounded-2xl border border-slate-200 border-l-4 border-l-blue-500 p-4 shadow-sm">
+                <p class="text-xs font-bold uppercase tracking-wider text-blue-600">Baru Bulan Ini</p>
+                <p class="text-2xl font-black text-blue-600 mt-1 tabular-nums">+{{ $stats['new_this_month'] }}</p>
             </div>
         </div>
 
         {{-- Main Content Card --}}
-        <div class="bg-white dark:bg-gray-800 rounded-xl border border-gray-100 dark:border-gray-700 overflow-hidden">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
 
             {{-- Tab Navigation --}}
-            <div class="border-b border-gray-100 dark:border-gray-700 overflow-x-auto">
-                <nav class="flex px-3 sm:px-6 gap-1 min-w-max">
+            <div class="border-b border-slate-200 overflow-x-auto bg-slate-50/50">
+                <nav class="flex px-4 sm:px-6 gap-2 min-w-max">
                     <a href="{{ route('developer.pelanggan.index') }}"
-                        class="py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base font-medium border-b-2 transition-colors whitespace-nowrap
-                          {{ !request('tab') && !request('status') ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300' }}">
-                        Semua
+                        class="py-3.5 px-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap
+                        {{ !$currentTab && !$currentStatus ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-slate-500 hover:text-slate-800' }}">
+                        Semua ({{ $stats['total'] }})
                     </a>
                     <a href="{{ route('developer.pelanggan.index', ['status' => 'active']) }}"
-                        class="py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base font-medium border-b-2 transition-colors whitespace-nowrap
-                          {{ request('status') == 'active' ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300' }}">
-                        Aktif
+                        class="py-3.5 px-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap
+                        {{ $currentStatus === 'active' ? 'border-emerald-600 text-emerald-600' : 'border-transparent text-slate-500 hover:text-slate-800' }}">
+                        Aktif ({{ $stats['active'] }})
                     </a>
                     <a href="{{ route('developer.pelanggan.index', ['status' => 'trial']) }}"
-                        class="py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base font-medium border-b-2 transition-colors whitespace-nowrap
-                          {{ request('status') == 'trial' ? 'border-amber-500 text-amber-600 dark:text-amber-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300' }}">
-                        Trial
+                        class="py-3.5 px-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap
+                        {{ $currentStatus === 'trial' ? 'border-amber-600 text-amber-600' : 'border-transparent text-slate-500 hover:text-slate-800' }}">
+                        Trial ({{ $stats['trial'] }})
                     </a>
                     <a href="{{ route('developer.pelanggan.index', ['status' => 'expired']) }}"
-                        class="py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base font-medium border-b-2 transition-colors whitespace-nowrap
-                          {{ request('status') == 'expired' ? 'border-red-500 text-red-600 dark:text-red-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300' }}">
-                        Expired
+                        class="py-3.5 px-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap
+                        {{ $currentStatus === 'expired' ? 'border-rose-600 text-rose-600' : 'border-transparent text-slate-500 hover:text-slate-800' }}">
+                        Expired ({{ $stats['expired'] }})
+                    </a>
+                    <a href="{{ route('developer.pelanggan.index', ['status' => 'suspended']) }}"
+                        class="py-3.5 px-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap
+                        {{ $currentStatus === 'suspended' ? 'border-slate-700 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-800' }}">
+                        Suspended
                     </a>
                     <a href="{{ route('developer.pelanggan.index', ['tab' => 'trash']) }}"
-                        class="py-3 sm:py-4 px-3 sm:px-4 text-sm sm:text-base font-medium border-b-2 transition-colors whitespace-nowrap
-                          {{ request('tab') == 'trash' ? 'border-gray-500 text-gray-600 dark:text-gray-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300' }}">
-                        Trash
+                        class="py-3.5 px-3 text-sm font-bold border-b-2 transition-colors whitespace-nowrap inline-flex items-center gap-1.5
+                        {{ $currentTab === 'trash' ? 'border-slate-700 text-slate-800' : 'border-transparent text-slate-500 hover:text-slate-800' }}">
+                        <span>Trash</span>
                         @if ($stats['trashed'] > 0)
-                            <span
-                                class="ml-2 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 text-xs px-2 py-0.5 rounded-full">
+                            <span class="bg-slate-200 text-slate-700 text-[11px] font-extrabold px-2 py-0.5 rounded-full">
                                 {{ $stats['trashed'] }}
                             </span>
                         @endif
@@ -85,39 +114,68 @@
             </div>
 
             {{-- Filter Bar --}}
-            <div class="p-3 sm:p-5 border-b border-gray-100 dark:border-gray-700">
-                <form method="GET" class="flex flex-col sm:flex-row gap-2 sm:gap-3">
-                    <div class="relative flex-1">
-                        <svg class="absolute left-3 top-1/2 -translate-y-1/2 h-4 sm:h-5 w-4 sm:w-5 text-gray-400"
-                            fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                                d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                        </svg>
-                        <input type="text" name="search" value="{{ request('search') }}"
-                            placeholder="Cari toko atau pemilik..."
-                            class="w-full pl-9 sm:pl-10 pr-4 py-2 sm:py-2.5 text-sm sm:text-base border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white dark:focus:bg-gray-700 transition">
+            <div class="p-4 sm:p-5 border-b border-slate-200">
+                <form method="GET" action="{{ route('developer.pelanggan.index') }}"
+                    class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    @if ($currentTab)
+                        <input type="hidden" name="tab" value="{{ $currentTab }}">
+                    @endif
+                    @if ($currentStatus)
+                        <input type="hidden" name="status" value="{{ $currentStatus }}">
+                    @endif
+
+                    {{-- Pencarian --}}
+                    <div class="md:col-span-4">
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Cari Pelanggan</label>
+                        <div class="relative">
+                            <svg class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" fill="none"
+                                viewBox="0 0 24 24" stroke="currentColor">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                    d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            </svg>
+                            <input type="text" name="search" value="{{ request('search') }}"
+                                placeholder="Nama toko, pemilik, email, atau ID..."
+                                class="w-full pl-9 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl bg-slate-50 text-slate-900 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 focus:bg-white transition">
+                        </div>
                     </div>
-                    <select name="plan"
-                        class="text-sm sm:text-base border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white py-2 sm:py-2.5 px-3 focus:ring-2 focus:ring-blue-500">
-                        <option value="">Semua Paket</option>
-                        @foreach ($plans as $plan)
-                            <option value="{{ $plan->id }}" {{ request('plan') == $plan->id ? 'selected' : '' }}>
-                                {{ $plan->nama_paket }}</option>
-                        @endforeach
-                    </select>
-                    <div class="flex items-center gap-1 sm:gap-2">
-                        <input type="date" name="date_from" value="{{ request('date_from') }}"
-                            class="text-sm sm:text-base border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white py-2 sm:py-2.5 px-2 sm:px-3 w-32 sm:w-36 focus:ring-2 focus:ring-blue-500">
-                        <span class="text-gray-400 text-sm">s/d</span>
-                        <input type="date" name="date_to" value="{{ request('date_to') }}"
-                            class="text-sm sm:text-base border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white py-2 sm:py-2.5 px-2 sm:px-3 w-32 sm:w-36 focus:ring-2 focus:ring-blue-500">
+
+                    {{-- Filter Paket --}}
+                    <div class="md:col-span-2">
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Paket</label>
+                        <select name="plan"
+                            class="w-full text-sm border border-slate-300 rounded-xl bg-slate-50 text-slate-900 py-2.5 px-3 focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                            <option value="">Semua Paket</option>
+                            @foreach ($plans as $plan)
+                                <option value="{{ $plan->id }}" {{ request('plan') == $plan->id ? 'selected' : '' }}>
+                                    {{ $plan->nama_paket }}
+                                </option>
+                            @endforeach
+                        </select>
                     </div>
-                    <div class="flex gap-2">
+
+                    {{-- Filter Tanggal Daftar --}}
+                    <div class="md:col-span-4">
+                        <label class="block text-xs font-bold text-slate-600 mb-1.5">Tanggal Bergabung</label>
+                        <div class="flex items-center gap-2">
+                            <input type="date" name="date_from" value="{{ request('date_from') }}"
+                                class="w-full text-sm border border-slate-300 rounded-xl bg-slate-50 text-slate-900 py-2.5 px-3 focus:ring-2 focus:ring-blue-500">
+                            <span class="text-slate-400 text-xs font-bold shrink-0">s/d</span>
+                            <input type="date" name="date_to" value="{{ request('date_to') }}"
+                                class="w-full text-sm border border-slate-300 rounded-xl bg-slate-50 text-slate-900 py-2.5 px-3 focus:ring-2 focus:ring-blue-500">
+                        </div>
+                    </div>
+
+                    {{-- Tombol --}}
+                    <div class="md:col-span-2 flex gap-2">
                         <button type="submit"
-                            class="px-4 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base font-medium bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition">Filter</button>
-                        @if (request()->anyFilled(['search', 'plan', 'date_from', 'date_to', 'status', 'tab']))
+                            class="flex-1 px-4 py-2.5 text-sm font-bold bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition shadow-sm">
+                            Filter
+                        </button>
+                        @if ($hasActiveFilter)
                             <a href="{{ route('developer.pelanggan.index') }}"
-                                class="px-4 sm:px-5 py-2 sm:py-2.5 text-sm sm:text-base font-medium border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition">Reset</a>
+                                class="px-3.5 py-2.5 text-sm font-bold bg-slate-100 text-slate-700 rounded-xl hover:bg-slate-200 transition">
+                                Reset
+                            </a>
                         @endif
                     </div>
                 </form>
@@ -125,122 +183,169 @@
 
             {{-- Table --}}
             <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-100 dark:divide-gray-700">
-                    <thead>
-                        <tr class="bg-gray-50/50 dark:bg-gray-750">
+                <table class="min-w-full divide-y divide-slate-200 whitespace-nowrap">
+                    <thead class="bg-slate-50/80">
+                        <tr>
+                            <th class="py-3.5 pl-5 pr-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Toko &amp; ID
+                            </th>
                             <th
-                                class="py-3 sm:py-4 pl-4 sm:pl-6 pr-2 text-left text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400">
-                                Toko</th>
+                                class="py-3.5 px-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500 hidden md:table-cell">
+                                Pemilik
+                            </th>
+                            <th class="py-3.5 px-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Paket &amp; Masa Aktif
+                            </th>
                             <th
-                                class="py-3 sm:py-4 px-2 text-left text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 hidden md:table-cell">
-                                Pemilik</th>
+                                class="py-3.5 px-3 text-center text-xs font-bold uppercase tracking-wider text-slate-500 hidden sm:table-cell">
+                                User
+                            </th>
                             <th
-                                class="py-3 sm:py-4 px-2 text-left text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400">
-                                Paket</th>
+                                class="py-3.5 px-3 text-center text-xs font-bold uppercase tracking-wider text-slate-500 hidden lg:table-cell">
+                                Transaksi
+                            </th>
+                            <th class="py-3.5 px-3 text-center text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Status
+                            </th>
                             <th
-                                class="py-3 sm:py-4 px-2 text-center text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 hidden sm:table-cell">
-                                User</th>
+                                class="py-3.5 px-3 text-center text-xs font-bold uppercase tracking-wider text-slate-500 hidden lg:table-cell">
+                                Bergabung
+                            </th>
                             <th
-                                class="py-3 sm:py-4 px-2 text-center text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 hidden lg:table-cell">
-                                Transaksi</th>
-                            <th
-                                class="py-3 sm:py-4 px-2 text-center text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400">
-                                Status</th>
-                            <th
-                                class="py-3 sm:py-4 px-2 text-center text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 hidden lg:table-cell">
-                                Bergabung</th>
-                            <th
-                                class="py-3 sm:py-4 pr-4 sm:pr-6 pl-2 text-right text-xs sm:text-sm font-semibold text-gray-600 dark:text-gray-400 w-10">
+                                class="py-3.5 pr-5 pl-3 text-right text-xs font-bold uppercase tracking-wider text-slate-500">
+                                Aksi
                             </th>
                         </tr>
                     </thead>
-                    <tbody class="divide-y divide-gray-50 dark:divide-gray-700">
+                    <tbody class="divide-y divide-slate-100 text-sm">
                         @forelse($tenants as $tenant)
-                            <tr
-                                class="hover:bg-gray-50/50 dark:hover:bg-gray-750 transition-colors {{ $tenant->trashed() ? 'opacity-50' : '' }}">
+                            @php
+                                $isTenantExpired =
+                                    !$tenant->trashed() &&
+                                    ($tenant->status_langganan === 'expired' ||
+                                        ($tenant->status_langganan === 'active' &&
+                                            $tenant->tanggal_berakhir &&
+                                            now()->greaterThan(
+                                                \Carbon\Carbon::parse($tenant->tanggal_berakhir)->endOfDay(),
+                                            )));
+                            @endphp
+                            <tr class="hover:bg-slate-50/80 transition-colors {{ $tenant->trashed() ? 'bg-slate-50/50 opacity-75' : '' }}">
                                 {{-- Toko --}}
-                                <td class="py-3 sm:py-4 pl-4 sm:pl-6 pr-2">
-                                    <div class="flex items-center gap-2 sm:gap-3">
+                                <td class="py-4 pl-5 pr-3">
+                                    <div class="flex items-center gap-3">
                                         <div
-                                            class="h-8 w-8 sm:h-10 sm:w-10 rounded-full bg-blue-50 dark:bg-blue-900/30 flex items-center justify-center flex-shrink-0">
-                                            <span
-                                                class="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400">{{ strtoupper(mb_substr($tenant->nama_toko, 0, 2)) }}</span>
+                                            class="h-9 w-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center shrink-0">
+                                            <span class="text-xs font-extrabold text-indigo-600">
+                                                {{ strtoupper(mb_substr($tenant->nama_toko, 0, 2)) }}
+                                            </span>
                                         </div>
                                         <div class="min-w-0">
-                                            <p
-                                                class="text-sm sm:text-base font-medium text-gray-900 dark:text-white truncate max-w-[150px] sm:max-w-[200px]">
-                                                {{ $tenant->nama_toko }}</p>
-                                            <p
-                                                class="text-xs sm:text-sm text-gray-500 dark:text-gray-400 truncate max-w-[150px] sm:max-w-[200px]">
-                                                {{ $tenant->email }}</p>
+                                            <a href="{{ route('developer.pelanggan.show', $tenant->id_tenant) }}"
+                                                class="font-bold text-slate-900 hover:text-indigo-600 transition-colors block truncate max-w-[180px] sm:max-w-[220px]">
+                                                {{ $tenant->nama_toko }}
+                                            </a>
+                                            <p class="text-[11px] text-slate-400 font-mono truncate max-w-[180px] sm:max-w-[220px]">
+                                                {{ $tenant->id_tenant }} &bull; {{ $tenant->email }}
+                                            </p>
                                         </div>
                                     </div>
                                 </td>
+
                                 {{-- Pemilik --}}
-                                <td class="py-3 sm:py-4 px-2 hidden md:table-cell">
-                                    <p class="text-sm sm:text-base text-gray-900 dark:text-white">
-                                        {{ $tenant->nama_pemilik }}</p>
+                                <td class="py-4 px-3 hidden md:table-cell">
+                                    <p class="font-medium text-slate-800">{{ $tenant->nama_pemilik }}</p>
+                                    @if ($tenant->no_hp)
+                                        <p class="text-[11px] text-slate-400">{{ $tenant->no_hp }}</p>
+                                    @endif
                                 </td>
-                                {{-- Paket --}}
-                                <td class="py-3 sm:py-4 px-2">
+
+                                {{-- Paket & Masa Aktif --}}
+                                <td class="py-4 px-3">
                                     @if ($tenant->plan)
                                         <span
-                                            class="inline-flex items-center px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm font-medium {{ $tenant->plan->harga == 0 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' : 'bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' }}">
+                                            class="inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-bold {{ $tenant->plan->harga == 0 ? 'bg-slate-100 text-slate-700 border border-slate-200' : 'bg-indigo-50 text-indigo-700 border border-indigo-100' }}">
                                             {{ $tenant->plan->nama_paket }}
                                         </span>
                                     @else
-                                        <span class="text-xs sm:text-sm text-gray-400">-</span>
+                                        <span class="text-xs text-slate-400">-</span>
+                                    @endif
+
+                                    @if ($tenant->tanggal_berakhir)
+                                        <p class="text-[11px] mt-1 {{ $isTenantExpired ? 'text-rose-600 font-semibold' : 'text-slate-400' }}">
+                                            s/d {{ \Carbon\Carbon::parse($tenant->tanggal_berakhir)->locale('id')->translatedFormat('d M Y') }}
+                                        </p>
                                     @endif
                                 </td>
+
                                 {{-- User --}}
-                                <td class="py-3 sm:py-4 px-2 text-center hidden sm:table-cell">
-                                    <span
-                                        class="text-sm sm:text-base text-gray-900 dark:text-white font-medium">{{ $tenant->users_count }}</span>
+                                <td class="py-4 px-3 text-center hidden sm:table-cell tabular-nums">
+                                    <span class="font-bold text-slate-800">{{ $tenant->users_count }}</span>
                                 </td>
+
                                 {{-- Transaksi --}}
-                                <td class="py-3 sm:py-4 px-2 text-center hidden lg:table-cell">
-                                    <span
-                                        class="text-sm sm:text-base text-gray-900 dark:text-white">{{ $tenant->transaksi_count ?? 0 }}</span>
+                                <td class="py-4 px-3 text-center hidden lg:table-cell tabular-nums">
+                                    <span class="font-medium text-slate-700">
+                                        {{ number_format($tenant->transaksi_count ?? 0, 0, ',', '.') }}
+                                    </span>
                                 </td>
+
                                 {{-- Status --}}
-                                <td class="py-3 sm:py-4 px-2 text-center">
+                                <td class="py-4 px-3 text-center">
                                     @if ($tenant->trashed())
                                         <span
-                                            class="inline-flex items-center px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400">Trash</span>
-                                    @elseif($tenant->status_langganan == 'active')
+                                            class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-200 text-slate-700">
+                                            TRASH
+                                        </span>
+                                    @elseif ($isTenantExpired)
                                         <span
-                                            class="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400"><span
-                                                class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-500"></span>
-                                            Aktif</span>
-                                    @elseif($tenant->status_langganan == 'trial')
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
+                                            EXPIRED
+                                        </span>
+                                    @elseif ($tenant->status_langganan === 'active')
                                         <span
-                                            class="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400"><span
-                                                class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-amber-500"></span>
-                                            Trial</span>
-                                    @elseif($tenant->status_langganan == 'expired')
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                                            AKTIF
+                                        </span>
+                                    @elseif ($tenant->status_langganan === 'trial')
                                         <span
-                                            class="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 rounded-full text-xs sm:text-sm bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-400"><span
-                                                class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-red-500"></span>
-                                            Expired</span>
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                            TRIAL
+                                        </span>
+                                    @elseif ($tenant->status_langganan === 'pending')
+                                        <span
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                            PENDING
+                                        </span>
+                                    @elseif ($tenant->status_langganan === 'suspended')
+                                        <span
+                                            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-300">
+                                            SUSPENDED
+                                        </span>
                                     @else
                                         <span
-                                            class="text-xs sm:text-sm text-gray-500">{{ ucfirst($tenant->status_langganan) }}</span>
+                                            class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
+                                            {{ strtoupper($tenant->status_langganan) }}
+                                        </span>
                                     @endif
                                 </td>
+
                                 {{-- Bergabung --}}
-                                <td class="py-3 sm:py-4 px-2 text-center hidden lg:table-cell">
-                                    <span
-                                        class="text-sm text-gray-500 dark:text-gray-400">{{ $tenant->created_at ? $tenant->created_at->format('d M Y') : '-' }}</span>
+                                <td class="py-4 px-3 text-center hidden lg:table-cell text-xs text-slate-500">
+                                    {{ $tenant->created_at ? $tenant->created_at->locale('id')->translatedFormat('d M Y') : '-' }}
                                 </td>
+
                                 {{-- Actions --}}
-                                <td class="py-3 sm:py-4 pr-4 sm:pr-6 pl-2 text-right">
-                                    <div class="flex items-center justify-end gap-0.5 sm:gap-1">
+                                <td class="py-4 pr-5 pl-3 text-right">
+                                    <div class="flex items-center justify-end gap-1">
                                         @if (!$tenant->trashed())
                                             {{-- Detail --}}
                                             <a href="{{ route('developer.pelanggan.show', $tenant->id_tenant) }}"
-                                                class="p-1.5 sm:p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-lg transition-colors"
+                                                class="p-2 text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
                                                 title="Lihat Detail">
-                                                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24"
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                                                     stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                         d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -248,14 +353,15 @@
                                                         d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                                                 </svg>
                                             </a>
+
                                             {{-- Login As --}}
                                             <form action="{{ route('developer.pelanggan.login-as', $tenant->id_tenant) }}"
                                                 method="POST" class="inline">
                                                 @csrf
                                                 <button type="submit"
-                                                    class="p-1.5 sm:p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-lg transition-colors"
+                                                    class="p-2 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                                                     title="Login Sebagai Owner">
-                                                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24"
+                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                                                         stroke="currentColor">
                                                         <path stroke-linecap="round" stroke-linejoin="round"
                                                             stroke-width="2"
@@ -263,23 +369,27 @@
                                                     </svg>
                                                 </button>
                                             </form>
-                                            {{-- Edit Status --}}
-                                            <button
-                                                onclick="document.getElementById('status-modal-{{ $tenant->id_tenant }}').classList.remove('hidden')"
-                                                class="p-1.5 sm:p-2 text-gray-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/30 rounded-lg transition-colors"
-                                                title="Ubah Status">
-                                                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24"
+
+                                            {{-- Edit Status & Paket --}}
+                                            <button type="button"
+                                                onclick="openModal('status-modal-{{ $tenant->id_tenant }}')"
+                                                class="p-2 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-colors"
+                                                title="Ubah Status & Paket">
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                                                     stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                         d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                                                 </svg>
                                             </button>
+
                                             {{-- Soft Delete --}}
-                                            <button
-                                                onclick="confirmDelete('{{ $tenant->id_tenant }}', '{{ $tenant->nama_toko }}')"
-                                                class="p-1.5 sm:p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                                            <button type="button"
+                                                data-id="{{ $tenant->id_tenant }}"
+                                                data-name="{{ $tenant->nama_toko }}"
+                                                onclick="confirmDelete(this)"
+                                                class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                                 title="Nonaktifkan">
-                                                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24"
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                                                     stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                         d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
@@ -291,9 +401,9 @@
                                                 method="POST" class="inline">
                                                 @csrf
                                                 <button type="submit"
-                                                    class="p-1.5 sm:p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 rounded-lg transition-colors"
+                                                    class="p-2 text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors"
                                                     title="Pulihkan">
-                                                    <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24"
+                                                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                                                         stroke="currentColor">
                                                         <path stroke-linecap="round" stroke-linejoin="round"
                                                             stroke-width="2"
@@ -301,12 +411,15 @@
                                                     </svg>
                                                 </button>
                                             </form>
+
                                             {{-- Force Delete --}}
-                                            <button
-                                                onclick="confirmForceDelete('{{ $tenant->id_tenant }}', '{{ $tenant->nama_toko }}')"
-                                                class="p-1.5 sm:p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg transition-colors"
+                                            <button type="button"
+                                                data-id="{{ $tenant->id_tenant }}"
+                                                data-name="{{ $tenant->nama_toko }}"
+                                                onclick="confirmForceDelete(this)"
+                                                class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                                 title="Hapus Permanen">
-                                                <svg class="w-4 h-4 sm:w-5 sm:h-5" fill="none" viewBox="0 0 24 24"
+                                                <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
                                                     stroke="currentColor">
                                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                                         d="M6 18L18 6M6 6l12 12" />
@@ -316,63 +429,20 @@
                                     </div>
                                 </td>
                             </tr>
-
-                            {{-- Modal Edit Status --}}
-                            @if (!$tenant->trashed())
-                                <div id="status-modal-{{ $tenant->id_tenant }}" class="fixed inset-0 z-50 hidden"
-                                    aria-modal="true">
-                                    <div class="flex min-h-full items-center justify-center p-4">
-                                        <div class="fixed inset-0 bg-gray-900/50 dark:bg-black/70"
-                                            onclick="document.getElementById('status-modal-{{ $tenant->id_tenant }}').classList.add('hidden')">
-                                        </div>
-                                        <div
-                                            class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-sm w-full p-6">
-                                            <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Ubah
-                                                Status: {{ $tenant->nama_toko }}</h3>
-                                            <form action="{{ route('developer.pelanggan.status', $tenant->id_tenant) }}"
-                                                method="POST">
-                                                @csrf
-                                                @method('PUT')
-                                                <select name="status_langganan"
-                                                    class="w-full border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white p-2.5 mb-4 text-sm">
-                                                    <option value="active"
-                                                        {{ $tenant->status_langganan == 'active' ? 'selected' : '' }}>Aktif
-                                                    </option>
-                                                    <option value="trial"
-                                                        {{ $tenant->status_langganan == 'trial' ? 'selected' : '' }}>Trial
-                                                    </option>
-                                                    <option value="expired"
-                                                        {{ $tenant->status_langganan == 'expired' ? 'selected' : '' }}>
-                                                        Expired</option>
-                                                    <option value="suspended"
-                                                        {{ $tenant->status_langganan == 'suspended' ? 'selected' : '' }}>
-                                                        Suspended</option>
-                                                </select>
-                                                <div class="flex justify-end gap-2">
-                                                    <button type="button"
-                                                        onclick="document.getElementById('status-modal-{{ $tenant->id_tenant }}').classList.add('hidden')"
-                                                        class="px-4 py-2 text-sm font-medium border border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 transition">Batal</button>
-                                                    <button type="submit"
-                                                        class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition">Simpan</button>
-                                                </div>
-                                            </form>
-                                        </div>
-                                    </div>
-                                </div>
-                            @endif
                         @empty
                             <tr>
-                                <td colspan="8" class="py-16 sm:py-20 text-center">
+                                <td colspan="8" class="py-16 text-center">
                                     <div class="max-w-sm mx-auto">
-                                        <svg class="mx-auto h-12 w-12 sm:h-16 sm:w-16 text-gray-300 dark:text-gray-600"
-                                            fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1"
+                                        <svg class="mx-auto h-12 w-12 text-slate-300" fill="none" viewBox="0 0 24 24"
+                                            stroke="currentColor">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
                                                 d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
                                         </svg>
-                                        <h3 class="mt-4 text-sm sm:text-base font-medium text-gray-900 dark:text-white">
-                                            {{ request('tab') == 'trash' ? 'Trash Kosong' : 'Belum Ada Pelanggan' }}</h3>
-                                        <p class="mt-1 text-xs sm:text-sm text-gray-500 dark:text-gray-400">
-                                            {{ request('tab') == 'trash' ? 'Tidak ada data pelanggan yang dihapus.' : 'Pelanggan baru akan muncul di sini setelah mendaftar.' }}
+                                        <h3 class="mt-3 text-sm font-bold text-slate-800">
+                                            {{ $currentTab === 'trash' ? 'Trash Kosong' : 'Tidak Ada Pelanggan' }}
+                                        </h3>
+                                        <p class="mt-1 text-xs text-slate-500">
+                                            {{ $currentTab === 'trash' ? 'Tidak ada data pelanggan yang dinonaktifkan.' : 'Belum ada data pelanggan yang sesuai dengan filter.' }}
                                         </p>
                                     </div>
                                 </td>
@@ -384,41 +454,120 @@
 
             {{-- Pagination --}}
             @if ($tenants->hasPages())
-                <div class="border-t border-gray-100 dark:border-gray-700 px-4 sm:px-6 py-3 sm:py-4">
+                <div class="border-t border-slate-200 px-5 py-4 bg-slate-50/50">
                     {{ $tenants->withQueryString()->links() }}
                 </div>
             @endif
         </div>
     </div>
 
+    {{-- Modals Edit Status (Di luar tabel agar valid secara HTML) --}}
+    @foreach ($tenants as $tenant)
+        @if (!$tenant->trashed())
+            <div id="status-modal-{{ $tenant->id_tenant }}" class="app-modal fixed inset-0 z-50 hidden" aria-modal="true">
+                <div class="flex min-h-full items-center justify-center p-4">
+                    <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+                        onclick="closeModal('status-modal-{{ $tenant->id_tenant }}')"></div>
+                    <div class="relative bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+                        <h3 class="text-lg font-extrabold text-slate-900">Ubah Langganan</h3>
+                        <p class="text-xs text-slate-500 mt-0.5 mb-5">{{ $tenant->nama_toko }} ({{ $tenant->id_tenant }})</p>
+
+                        <form action="{{ route('developer.pelanggan.status', $tenant->id_tenant) }}" method="POST"
+                            class="space-y-4">
+                            @csrf
+                            @method('PUT')
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Paket Langganan</label>
+                                <select name="plan_id"
+                                    class="w-full border border-slate-300 rounded-xl bg-slate-50 text-slate-900 p-2.5 text-sm">
+                                    @foreach ($plans as $plan)
+                                        <option value="{{ $plan->id }}"
+                                            {{ $tenant->plan_id == $plan->id ? 'selected' : '' }}>
+                                            {{ $plan->nama_paket }} (Rp {{ number_format($plan->harga, 0, ',', '.') }})
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Status Langganan</label>
+                                <select name="status_langganan"
+                                    class="w-full border border-slate-300 rounded-xl bg-slate-50 text-slate-900 p-2.5 text-sm">
+                                    <option value="active" {{ $tenant->status_langganan === 'active' ? 'selected' : '' }}>
+                                        Aktif
+                                    </option>
+                                    <option value="trial" {{ $tenant->status_langganan === 'trial' ? 'selected' : '' }}>
+                                        Trial
+                                    </option>
+                                    <option value="pending" {{ $tenant->status_langganan === 'pending' ? 'selected' : '' }}>
+                                        Pending
+                                    </option>
+                                    <option value="expired" {{ $tenant->status_langganan === 'expired' ? 'selected' : '' }}>
+                                        Expired
+                                    </option>
+                                    <option value="suspended"
+                                        {{ $tenant->status_langganan === 'suspended' ? 'selected' : '' }}>
+                                        Suspended
+                                    </option>
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1.5">Tanggal Berakhir</label>
+                                <input type="date" name="tanggal_berakhir"
+                                    value="{{ $tenant->tanggal_berakhir ? \Carbon\Carbon::parse($tenant->tanggal_berakhir)->format('Y-m-d') : '' }}"
+                                    class="w-full border border-slate-300 rounded-xl bg-slate-50 text-slate-900 p-2.5 text-sm">
+                            </div>
+
+                            <div class="flex justify-end gap-2 pt-2">
+                                <button type="button"
+                                    onclick="closeModal('status-modal-{{ $tenant->id_tenant }}')"
+                                    class="px-4 py-2 text-sm font-bold border border-slate-300 text-slate-700 rounded-xl hover:bg-slate-50 transition">
+                                    Batal
+                                </button>
+                                <button type="submit"
+                                    class="px-4 py-2 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition shadow-sm">
+                                    Simpan Perubahan
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        @endif
+    @endforeach
+
     {{-- Modal Soft Delete --}}
-    <div id="delete-modal" class="fixed inset-0 z-50 hidden" aria-modal="true">
+    <div id="delete-modal" class="app-modal fixed inset-0 z-50 hidden" aria-modal="true">
         <div class="flex min-h-full items-center justify-center p-4">
-            <div class="fixed inset-0 bg-gray-900/50 dark:bg-black/70" onclick="closeModal('delete-modal')"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 sm:p-8">
-                <div class="text-center sm:text-left">
-                    <div
-                        class="mx-auto sm:mx-0 h-12 w-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mb-4">
-                        <svg class="h-6 w-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24"
-                            stroke="currentColor">
+            <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" onclick="closeModal('delete-modal')"></div>
+            <div class="relative bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="h-10 w-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                        <svg class="h-5 w-5 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
                         </svg>
                     </div>
-                    <h3 class="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white mb-2">Nonaktifkan Pelanggan
-                    </h3>
-                    <p class="text-sm sm:text-base text-gray-500 dark:text-gray-400 mb-6">Data <span id="delete-name"
-                            class="font-semibold text-gray-700 dark:text-gray-300"></span> akan dipindahkan ke trash dan
-                        masih bisa dipulihkan kembali.</p>
+                    <div>
+                        <h3 class="text-lg font-extrabold text-slate-900">Nonaktifkan Pelanggan</h3>
+                        <p class="text-xs text-slate-500">Data dipindahkan ke Trash dan masih dapat dipulihkan.</p>
+                    </div>
                 </div>
+
+                <p class="text-sm text-slate-600 mb-4">
+                    Anda akan menonaktifkan toko <span id="delete-name" class="font-bold text-slate-900"></span>.
+                </p>
+
                 <form id="delete-form" method="POST">
-                    @csrf @method('DELETE')
+                    @csrf
+                    @method('DELETE')
                     <div class="mb-5">
-                        <label class="block text-sm sm:text-base font-medium text-gray-700 dark:text-gray-300 mb-2">Alasan
-                            penonaktifan</label>
+                        <label class="block text-xs font-bold text-slate-700 mb-1.5">Alasan Penonaktifan</label>
                         <select name="delete_reason" required
-                            class="w-full text-sm sm:text-base border border-gray-200 dark:border-gray-600 rounded-lg bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white py-2.5 px-4 focus:ring-2 focus:ring-red-500 focus:border-red-500 transition">
-                            <option value="">Pilih alasan</option>
+                            class="w-full text-sm border border-slate-300 rounded-xl bg-slate-50 text-slate-900 py-2.5 px-3.5 focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition">
+                            <option value="">Pilih alasan...</option>
                             <option value="Permintaan pelanggan">Permintaan pelanggan</option>
                             <option value="Tidak melanjutkan berlangganan">Tidak melanjutkan berlangganan</option>
                             <option value="Pelanggaran aturan">Pelanggaran aturan</option>
@@ -426,12 +575,15 @@
                             <option value="Lainnya">Lainnya</option>
                         </select>
                     </div>
-                    <div class="flex flex-col sm:flex-row gap-2 sm:gap-3 justify-end">
+                    <div class="flex flex-col sm:flex-row gap-2 justify-end">
                         <button type="button" onclick="closeModal('delete-modal')"
-                            class="px-5 py-2.5 text-sm sm:text-base font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600 transition order-2 sm:order-1">Batal</button>
+                            class="px-4 py-2.5 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition order-2 sm:order-1">
+                            Batal
+                        </button>
                         <button type="submit"
-                            class="px-5 py-2.5 text-sm sm:text-base font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition order-1 sm:order-2">Ya,
-                            Nonaktifkan</button>
+                            class="px-4 py-2.5 text-sm font-bold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition order-1 sm:order-2">
+                            Ya, Nonaktifkan
+                        </button>
                     </div>
                 </form>
             </div>
@@ -439,38 +591,48 @@
     </div>
 
     {{-- Modal Force Delete --}}
-    <div id="force-delete-modal" class="fixed inset-0 z-50 hidden" aria-modal="true">
+    <div id="force-delete-modal" class="app-modal fixed inset-0 z-50 hidden" aria-modal="true">
         <div class="flex min-h-full items-center justify-center p-4">
-            <div class="fixed inset-0 bg-gray-900/50 dark:bg-black/70" onclick="closeModal('force-delete-modal')"></div>
-            <div class="relative bg-white dark:bg-gray-800 rounded-2xl shadow-2xl max-w-md w-full p-6 sm:p-8">
-                <div class="text-center sm:text-left">
-                    <div
-                        class="mx-auto sm:mx-0 h-12 w-12 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mb-4">
-                        <svg class="h-6 w-6 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24"
-                            stroke="currentColor">
+            <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs" onclick="closeModal('force-delete-modal')"></div>
+            <div class="relative bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+                <div class="flex items-center gap-3 mb-4">
+                    <div class="h-10 w-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                        <svg class="h-5 w-5 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                 d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                         </svg>
                     </div>
-                    <h3 class="text-lg sm:text-xl font-semibold text-gray-900 dark:text-white mb-2">Hapus Permanen</h3>
-                    <p class="text-sm sm:text-base text-gray-500 dark:text-gray-400 mb-2">Data <span
-                            id="force-delete-name" class="font-semibold text-gray-700 dark:text-gray-300"></span> akan
-                        dihapus selamanya dan tidak bisa dikembalikan.</p>
-                    <p class="text-sm text-red-600 dark:text-red-400 font-medium mb-6">Ketik <span
-                            id="force-delete-confirm" class="font-bold"></span> untuk melanjutkan.</p>
-                </div>
-                <form id="force-delete-form" method="POST">
-                    @csrf @method('DELETE')
-                    <div class="mb-5">
-                        <input type="text" name="confirm_name" required placeholder="Ketik nama toko..."
-                            class="w-full text-sm sm:text-base border border-red-200 dark:border-red-800 rounded-lg bg-red-50 dark:bg-red-900/10 text-gray-900 dark:text-white py-2.5 px-4 focus:ring-2 focus:ring-red-500 focus:border-red-500 transition">
+                    <div>
+                        <h3 class="text-lg font-extrabold text-slate-900">Hapus Permanen</h3>
+                        <p class="text-xs text-rose-600 font-semibold">Tindakan ini tidak dapat dibatalkan.</p>
                     </div>
-                    <div class="flex flex-col sm:flex-row gap-2 sm:gap-3 justify-end">
+                </div>
+
+                <p class="text-sm text-slate-600 mb-2">
+                    Seluruh akun pengguna dan data <span id="force-delete-name" class="font-bold text-slate-900"></span>
+                    akan dihapus permanen dari database.
+                </p>
+                <p class="text-xs text-rose-600 font-semibold mb-4">
+                    Ketik ulang <span id="force-delete-confirm" class="font-mono font-extrabold underline"></span> untuk
+                    konfirmasi:
+                </p>
+
+                <form id="force-delete-form" method="POST">
+                    @csrf
+                    @method('DELETE')
+                    <div class="mb-5">
+                        <input type="text" name="confirm_name" required placeholder="Ketik persis nama toko..."
+                            class="w-full text-sm border border-rose-300 rounded-xl bg-rose-50/40 text-slate-900 py-2.5 px-3.5 focus:ring-2 focus:ring-rose-500 focus:border-rose-500 transition">
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2 justify-end">
                         <button type="button" onclick="closeModal('force-delete-modal')"
-                            class="px-5 py-2.5 text-sm sm:text-base font-medium text-gray-700 dark:text-gray-300 bg-white dark:bg-gray-700 border border-gray-200 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600 transition order-2 sm:order-1">Batal</button>
+                            class="px-4 py-2.5 text-sm font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition order-2 sm:order-1">
+                            Batal
+                        </button>
                         <button type="submit"
-                            class="px-5 py-2.5 text-sm sm:text-base font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 focus:ring-2 focus:ring-red-500 focus:ring-offset-2 transition order-1 sm:order-2">Hapus
-                            Permanen</button>
+                            class="px-4 py-2.5 text-sm font-bold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition order-1 sm:order-2">
+                            Hapus Permanen
+                        </button>
                     </div>
                 </form>
             </div>
@@ -478,26 +640,34 @@
     </div>
 
     <script>
-        function confirmDelete(id, name) {
-            document.getElementById('delete-name').textContent = name;
-            document.getElementById('delete-form').action = '/developer/pelanggan/' + id;
-            document.getElementById('delete-modal').classList.remove('hidden');
-        }
-
-        function confirmForceDelete(id, name) {
-            document.getElementById('force-delete-name').textContent = name;
-            document.getElementById('force-delete-confirm').textContent = name;
-            document.getElementById('force-delete-form').action = '/developer/pelanggan/' + id + '/force';
-            document.getElementById('force-delete-modal').classList.remove('hidden');
+        function openModal(id) {
+            document.getElementById(id)?.classList.remove('hidden');
         }
 
         function closeModal(id) {
-            document.getElementById(id).classList.add('hidden');
+            document.getElementById(id)?.classList.add('hidden');
         }
+
+        function confirmDelete(button) {
+            const id = button.dataset.id;
+            const name = button.dataset.name;
+            document.getElementById('delete-name').textContent = name;
+            document.getElementById('delete-form').action = `{{ url('/developer/pelanggan') }}/${id}`;
+            openModal('delete-modal');
+        }
+
+        function confirmForceDelete(button) {
+            const id = button.dataset.id;
+            const name = button.dataset.name;
+            document.getElementById('force-delete-name').textContent = name;
+            document.getElementById('force-delete-confirm').textContent = name;
+            document.getElementById('force-delete-form').action = `{{ url('/developer/pelanggan') }}/${id}/force`;
+            openModal('force-delete-modal');
+        }
+
         document.addEventListener('keydown', function(e) {
             if (e.key === 'Escape') {
-                closeModal('delete-modal');
-                closeModal('force-delete-modal');
+                document.querySelectorAll('.app-modal').forEach(modal => modal.classList.add('hidden'));
             }
         });
     </script>

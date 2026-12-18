@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Traits\BelongsToTenant;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -9,6 +11,7 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ProdukKonter extends Model
 {
+    use HasFactory, BelongsToTenant;
     protected $table = 'produk_konter'; // ✅ Nama tabel tanpa 's'
 
     protected $fillable = [

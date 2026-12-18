@@ -1,14 +1,35 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
-@import "tailwindcss";
-@import "flowbite/src/themes/default";
-@plugin "flowbite/plugin";
-@source "../../node_modules/flowbite";
+
 [x-cloak] {
     display: none !important;
 }
 
 .safe-bottom {
     padding-bottom: env(safe-area-inset-bottom);
+}
+
+@layer base {
+    html {
+        scroll-behavior: smooth;
+        -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+        -webkit-tap-highlight-color: transparent;
+        overscroll-behavior-y: contain;
+    }
+
+    button,
+    a,
+    select,
+    input,
+    label {
+        touch-action: manipulation;
+    }
+
+    select {
+        background-color: #ffffff;
+    }
 }

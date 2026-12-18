@@ -3,56 +3,92 @@
 namespace App\Http\Controllers\Developer;
 
 use App\Http\Controllers\Controller;
-use App\Models\Tenant;
-use App\Models\Plan;
 use App\Models\ActivityLog;
+use App\Models\Plan;
+use App\Models\Tenant;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Carbon\Carbon;
 
 class PelangganController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Tenant::with(['plan', 'users'])
+        $hariIni = today();
+
+        $query = Tenant::with(['plan'])
             ->withCount(['users', 'transaksi']);
 
-        if ($request->has('tab') && $request->tab == 'trash') {
+        // Filter Tab / Status (selaras dengan perhitungan endOfDay di Dashboard)
+        if ($request->tab === 'trash') {
             $query->onlyTrashed();
-        } elseif ($request->status) {
-            $query->where('status_langganan', $request->status);
+        } elseif ($request->filled('status')) {
+            match ($request->status) {
+                'active' => $query->where('status_langganan', 'active')
+                    ->where(function ($q) use ($hariIni) {
+                            $q->whereNull('tanggal_berakhir')
+                            ->orWhereDate('tanggal_berakhir', '>=', $hariIni);
+                        }),
+                'expired' => $query->where(function ($q) use ($hariIni) {
+                        $q->where('status_langganan', 'expired')
+                        ->orWhere(function ($sub) use ($hariIni) {
+                            $sub->where('status_langganan', 'active')
+                            ->whereNotNull('tanggal_berakhir')
+                            ->whereDate('tanggal_berakhir', '<', $hariIni);
+                        });
+                    }),
+                default => $query->where('status_langganan', $request->status),
+            };
         }
 
-        if ($request->search) {
-            $search = $request->search;
+        // Filter Pencarian
+        if ($request->filled('search')) {
+            $search = trim($request->search);
             $query->where(function ($q) use ($search) {
                 $q->where('nama_toko', 'like', "%{$search}%")
                     ->orWhere('nama_pemilik', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('id_tenant', 'like', "%{$search}%");
             });
         }
 
-        if ($request->plan) {
+        // Filter Paket
+        if ($request->filled('plan')) {
             $query->where('plan_id', $request->plan);
         }
 
-        if ($request->date_from) {
+        // Filter Tanggal Bergabung
+        if ($request->filled('date_from')) {
             $query->whereDate('created_at', '>=', $request->date_from);
         }
-        if ($request->date_to) {
+        if ($request->filled('date_to')) {
             $query->whereDate('created_at', '<=', $request->date_to);
         }
 
         $tenants = $query->orderBy('created_at', 'desc')->paginate(15);
         $plans = Plan::orderBy('harga', 'asc')->get();
 
+        // Statistik Global
         $stats = [
             'total' => Tenant::count(),
-            'active' => Tenant::where('status_langganan', 'active')->count(),
+            'active' => Tenant::where('status_langganan', 'active')
+                ->where(function ($q) use ($hariIni) {
+                    $q->whereNull('tanggal_berakhir')
+                        ->orWhereDate('tanggal_berakhir', '>=', $hariIni);
+                })
+                ->count(),
             'trial' => Tenant::where('status_langganan', 'trial')->count(),
-            'expired' => Tenant::where('status_langganan', 'expired')->count(),
+            'expired' => Tenant::where(function ($q) use ($hariIni) {
+                $q->where('status_langganan', 'expired')
+                    ->orWhere(function ($sub) use ($hariIni) {
+                        $sub->where('status_langganan', 'active')
+                            ->whereNotNull('tanggal_berakhir')
+                            ->whereDate('tanggal_berakhir', '<', $hariIni);
+                    });
+            })->count(),
             'trashed' => Tenant::onlyTrashed()->count(),
-            'new_this_month' => Tenant::whereMonth('created_at', now()->month)->count(),
+            'new_this_month' => Tenant::whereMonth('created_at', now()->month)
+                ->whereYear('created_at', now()->year)
+                ->count(),
         ];
 
         return view('developer.pelanggan.index', compact('tenants', 'plans', 'stats'));
@@ -69,7 +105,7 @@ class PelangganController extends Controller
                 'transaksi' => function ($query) {
                     $query->latest()->limit(20);
                 },
-                'transaksi.jenis_transaksi'
+                'transaksi.jenis_transaksi',
             ])
             ->withCount(['users', 'transaksi'])
             ->findOrFail($id);
@@ -91,13 +127,14 @@ class PelangganController extends Controller
     public function updateStatus(Request $request, $id)
     {
         $request->validate([
-            'status_langganan' => 'required|string|in:active,trial,expired,suspended',
+            'status_langganan' => 'required|string|in:active,trial,expired,suspended,pending',
             'tanggal_berakhir' => 'nullable|date',
             'plan_id' => 'nullable|exists:plans,id',
         ]);
 
         $tenant = Tenant::findOrFail($id);
         $oldStatus = $tenant->status_langganan;
+        $oldPlanId = $tenant->plan_id;
 
         $data = ['status_langganan' => $request->status_langganan];
 
@@ -115,11 +152,11 @@ class PelangganController extends Controller
             'update_status',
             'pelanggan',
             "Ubah status {$tenant->nama_toko} dari {$oldStatus} ke {$request->status_langganan}",
-            ['status' => $oldStatus],
-            ['status' => $request->status_langganan]
+            ['status' => $oldStatus, 'plan_id' => $oldPlanId],
+            $data
         );
 
-        return back()->with('success', 'Status berhasil diupdate!');
+        return back()->with('success', "Status langganan {$tenant->nama_toko} berhasil diperbarui!");
     }
 
     public function loginAs($id)
@@ -128,7 +165,7 @@ class PelangganController extends Controller
         $ownerUser = $tenant->users()->where('role', 'super_admin')->first();
 
         if (!$ownerUser) {
-            return back()->with('error', 'Owner user tidak ditemukan!');
+            return back()->with('error', 'Akun owner (super_admin) tidak ditemukan!');
         }
 
         session([
@@ -138,7 +175,6 @@ class PelangganController extends Controller
 
         auth()->login($ownerUser);
 
-        // Log aktivitas
         ActivityLog::log(
             'impersonate',
             'pelanggan',
@@ -159,8 +195,7 @@ class PelangganController extends Controller
         session()->forget(['impersonator_id', 'impersonator_role']);
         auth()->loginUsingId($developerId);
 
-        // Log aktivitas
-        ActivityLog::log('logout_impersonate', 'pelanggan', "Kembali ke akun developer");
+        ActivityLog::log('logout_impersonate', 'pelanggan', 'Kembali ke akun developer');
 
         return redirect()->route('developer.dashboard')
             ->with('success', 'Kembali ke akun developer');
@@ -185,7 +220,6 @@ class PelangganController extends Controller
             $tenant->delete();
         });
 
-        // Log aktivitas
         ActivityLog::log(
             'delete',
             'pelanggan',
@@ -204,10 +238,6 @@ class PelangganController extends Controller
 
         $tenant->restore();
 
-        // FIX: HANYA bersihkan metadata terkait penghapusan.
-        // status_langganan & tanggal_berakhir TIDAK disentuh —
-        // soft delete tidak pernah mengubah keduanya, jadi biarkan
-        // tenant kembali persis seperti kondisi sebelum dihapus.
         $tenant->update([
             'deleted_by' => null,
             'delete_reason' => null,
@@ -228,18 +258,20 @@ class PelangganController extends Controller
 
         $tenant = Tenant::withTrashed()->findOrFail($id);
 
-        if ($request->confirm_name !== $tenant->nama_toko) {
-            return back()->with('error', 'Nama toko tidak cocok!');
+        if (trim($request->confirm_name) !== trim($tenant->nama_toko)) {
+            return back()->with('error', 'Nama toko konfirmasi tidak cocok!');
         }
 
         $nama = $tenant->nama_toko;
-        $tenant->users()->forceDelete();
-        $tenant->forceDelete();
 
-        // Log aktivitas
+        DB::transaction(function () use ($tenant) {
+            $tenant->users()->forceDelete();
+            $tenant->forceDelete();
+        });
+
         ActivityLog::log('force_delete', 'pelanggan', "Hapus permanen {$nama}");
 
         return redirect()->route('developer.pelanggan.index')
-            ->with('success', 'Pelanggan dihapus permanen!');
+            ->with('success', "Pelanggan {$nama} berhasil dihapus permanen!");
     }
 }

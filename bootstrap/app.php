@@ -21,6 +21,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'check.plan' => \App\Http\Middleware\CheckPlanLimit::class,
             'check.pending' => \App\Http\Middleware\CheckPendingTenant::class,
             'check.tenant.active' => \App\Http\Middleware\CheckTenantActive::class,
+            'plan.limit' => \App\Http\Middleware\CheckPlanLimit::class,
         ]);
 
         $middleware->replace(
@@ -31,7 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
         // Nonaktifkan CSRF untuk route Midtrans
         $middleware->validateCsrfTokens(except: [
             '/midtrans/notification',
-	    '/deploy',
+            '/deploy',
         ]);
     })
 

@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Cabang;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rule;
 
 class CabangController extends Controller
 {
@@ -27,10 +29,31 @@ class CabangController extends Controller
 
     public function store(Request $request)
     {
-        $tenantId = Auth::user()->tenant_id;
+        $user = Auth::user();
+        $tenantId = $user->tenant_id;
+        $tenant = $user->tenant()->with('plan')->first();
+
+        // Cek kuota maksimal cabang jika diatur pada paket langganan
+        $maxCabang = $tenant?->plan?->max_cabang ?? $tenant?->plan?->maksimal_cabang ?? null;
+        if (!is_null($maxCabang)) {
+            $jumlahCabang = Cabang::where('tenant_id', $tenantId)->count();
+            if ($jumlahCabang >= $maxCabang) {
+                return back()->with('error', 'Kuota cabang untuk paket Anda sudah mencapai batas maksimal. Silakan upgrade paket.')
+                    ->withInput();
+            }
+        }
+
+        $request->merge([
+            'nama_cabang' => trim((string) $request->nama_cabang),
+        ]);
 
         $request->validate([
-            'nama_cabang' => 'required|string|max:255|unique:cabangs,nama_cabang,NULL,id,tenant_id,' . $tenantId,
+            'nama_cabang' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('cabangs', 'nama_cabang')->where(fn($query) => $query->where('tenant_id', $tenantId)),
+            ],
             'alamat_cabang' => 'required|string|max:255',
             'keterangan' => 'nullable|string|max:255',
         ]);
@@ -69,8 +92,19 @@ class CabangController extends Controller
             return back()->with('error', 'Cabang Gudang (Saldo Pusat) adalah data master dan tidak dapat diubah.');
         }
 
+        $request->merge([
+            'nama_cabang' => trim((string) $request->nama_cabang),
+        ]);
+
         $request->validate([
-            'nama_cabang' => 'required|string|max:255',
+            'nama_cabang' => [
+                'required',
+                'string',
+                'max:255',
+                Rule::unique('cabangs', 'nama_cabang')
+                    ->where(fn($query) => $query->where('tenant_id', $tenantId))
+                    ->ignore($cabang->id),
+            ],
             'alamat_cabang' => 'required|string|max:255',
             'keterangan' => 'nullable|string|max:255',
         ]);
@@ -81,7 +115,12 @@ class CabangController extends Controller
                 ->withInput();
         }
 
-        $cabang->update($request->only('nama_cabang', 'alamat_cabang', 'keterangan'));
+        $data = $request->only('nama_cabang', 'alamat_cabang', 'keterangan');
+        if (empty($data['keterangan'])) {
+            $data['keterangan'] = '-';
+        }
+
+        $cabang->update($data);
 
         return redirect()->route('data_master.cabang.index')
             ->with('success', 'Cabang berhasil diupdate.');
@@ -107,7 +146,11 @@ class CabangController extends Controller
             return back()->with('error', 'Cabang masih memiliki user. Pindahkan user terlebih dahulu.');
         }
 
-        $cabang->delete();
+        try {
+            $cabang->delete();
+        } catch (QueryException $e) {
+            return back()->with('error', 'Cabang tidak dapat dihapus karena masih memiliki riwayat transaksi terkait.');
+        }
 
         return redirect()->route('data_master.cabang.index')
             ->with('success', 'Cabang berhasil dihapus.');

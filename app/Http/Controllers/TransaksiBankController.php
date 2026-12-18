@@ -16,14 +16,76 @@ use Illuminate\Support\Facades\DB;
 
 class TransaksiBankController extends Controller
 {
+    private const ALLOWED_JENIS = ['Tarik Tunai', 'Transfer', 'Numpang Transfer'];
+
+    /**
+     * Ambil bank yang valid milik tenant aktif (atau bank global) dan bukan Kas.
+     */
+    private function findAuthorizedBank($bankId, $tenantId): Bank
+    {
+        $bank = Bank::where(function ($q) use ($tenantId) {
+            $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->findOrFail($bankId);
+
+        if (strtolower(trim($bank->nama_bank)) === 'kas') {
+            abort(404);
+        }
+
+        return $bank;
+    }
+
+    /**
+     * Cache daftar jenis transaksi yang diizinkan di form (jarang berubah).
+     */
+    private function getAllowedJenisTransaksis()
+    {
+        return Cache::remember('jenis_transaksi_bank_allowed', 3600, function () {
+            return JenisTransaksi::whereIn('nama_transaksi', self::ALLOWED_JENIS)->get();
+        });
+    }
+
+    /**
+     * Hitung saldo bank pada tanggal berjalan dengan rumus yang sama persis seperti index().
+     */
+    private function getSaldoHariIniBank($tenantId, $cabangId, $userId, Bank $bank, $tanggal = null): float
+    {
+        $tanggal = $tanggal ?? now()->toDateString();
+
+        $transaksis = TransaksiBank::with(['jenis_transaksi', 'bank'])
+            ->where('bank_id', $bank->id)
+            ->where('tenant_id', $tenantId)
+            ->where('cabang_id', $cabangId)
+            ->where('user_id', $userId)
+            ->whereBetween('waktu_transaksi', [
+                $tanggal . ' 00:00:00',
+                $tanggal . ' 23:59:59',
+            ])
+            ->orderBy('waktu_transaksi', 'asc')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $saldoPerBank = $this->hitungSaldoPerBank($transaksis);
+        $bankName = strtolower(trim($bank->nama_bank));
+
+        return (float) ($saldoPerBank[$bankName] ?? 0);
+    }
+
     public function index(Request $request)
     {
-        $tenantId = Auth::user()->tenant_id;
-        $cabangId = Auth::user()->cabang_id;
-        $userId = $request->user_id ?? Auth::id();
+        $user = Auth::user();
+        $tenantId = $user->tenant_id;
+        $cabangId = $user->cabang_id;
+        $userId = $user->id;
         $tanggal = $request->tanggal ?? now()->toDateString();
 
-        // ✅ Cache banks per tenant
+        if (
+            ($request->filled('cabang_id') && (int) $request->cabang_id !== (int) $cabangId) ||
+            ($request->filled('user_id') && (int) $request->user_id !== (int) $userId)
+        ) {
+            return redirect()->route('transaksi-bank', ['tanggal' => $tanggal])
+                ->with('error', 'Akses ditolak: Anda hanya dapat melihat transaksi milik cabang dan akun Anda sendiri.');
+        }
+
         $banks = Cache::remember("banks_tenant_{$tenantId}", 300, function () use ($tenantId) {
             return Bank::where(function ($q) use ($tenantId) {
                 $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
@@ -32,7 +94,6 @@ class TransaksiBankController extends Controller
                 ->get();
         });
 
-        // ✅ Transaksi HARI INI — pakai whereBetween biar index kepakai
         $transaksis = TransaksiBank::with(['jenis_transaksi', 'bank'])
             ->where('tenant_id', $tenantId)
             ->where('cabang_id', $cabangId)
@@ -45,7 +106,6 @@ class TransaksiBankController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        // ✅ Query sudah di-sort, langsung hitung saldo (tidak perlu sortBy ulang)
         $saldoPerBank = $this->hitungSaldoPerBank($transaksis);
 
         $data = $banks->map(function ($bank) use ($saldoPerBank) {
@@ -57,56 +117,29 @@ class TransaksiBankController extends Controller
             ];
         });
 
-        // ✅ Cache cabangs & users per tenant
-        $cabangs = Cache::remember("cabangs_tenant_{$tenantId}", 300, function () use ($tenantId) {
-            return Cabang::where('tenant_id', $tenantId)->orderBy('nama_cabang')->get();
-        });
+        // Hitung sekali di controller agar Blade tidak query ulang
+        $tenant = $user->tenant;
+        $isFreePlan = $tenant && $tenant->plan && $tenant->plan->harga == 0;
+        $todayCount = $isFreePlan
+            ? intdiv(
+                TransaksiBank::where('tenant_id', $tenantId)
+                    ->whereBetween('waktu_transaksi', [now()->startOfDay(), now()->endOfDay()])
+                    ->count(),
+                2
+            )
+            : 0;
 
-        $users = Cache::remember("users_tenant_{$tenantId}", 300, function () use ($tenantId) {
-            return User::where('tenant_id', $tenantId)->orderBy('name')->get();
-        });
-
-        return view('frontend.transaksi_bank.index', compact('data', 'tanggal', 'cabangs', 'users', 'userId'));
-    }
-
-    /**
-     * ✅ OPTIMASI: Pakai aggregate SQL — tidak load semua transaksi lama
-     * Dari 50.000 rows → 1 aggregate query
-     */
-    private function getSaldoSebelumTanggal($tenantId, $cabangId, $userId, $tanggal)
-    {
-        // Ambil saldo per bank via SQL aggregate (debit - kredit)
-        $saldos = TransaksiBank::where('tenant_id', $tenantId)
-            ->where('cabang_id', $cabangId)
-            ->where('user_id', $userId)
-            ->where('waktu_transaksi', '<', $tanggal . ' 00:00:00')
-            ->groupBy('bank_id')
-            ->select('bank_id', DB::raw('SUM(debit - kredit) as saldo'))
+        $cabangs = Cabang::where('tenant_id', $tenantId)
+            ->where('id', $cabangId)
             ->get();
 
-        // Map bank_id → nama_bank
-        $bankIds = $saldos->pluck('bank_id')->unique()->toArray();
-        $bankNames = Bank::whereIn('id', $bankIds)->pluck('nama_bank', 'id');
+        $users = User::where('tenant_id', $tenantId)
+            ->where('id', $userId)
+            ->get();
 
-        $saldoPerBank = [];
-        foreach ($saldos as $s) {
-            $bankName = strtolower(trim($bankNames[$s->bank_id] ?? 'unknown'));
-            $saldoPerBank[$bankName] = (float) $s->saldo;
-        }
-
-        return $saldoPerBank;
+        return view('frontend.transaksi_bank.index', compact('data', 'tanggal', 'cabangs', 'users', 'userId', 'todayCount'));
     }
 
-    /**
-     * Hitung saldo per bank dari collection transaksi.
-     *
-     * Aturan:
-     * - Penambahan/Pengurangan Saldo → hanya bank, Kas tidak kena
-     * - Penambahan/Pengurangan Kas   → hanya Kas, bank tidak kena
-     * - Tarik Tunai / Transfer / Numpang → bank + Kas
-     *
-     * ✅ Query sudah di-sort di SQL, tidak perlu sortBy ulang di PHP
-     */
     private function hitungSaldoPerBank($transaksis, $saldoAwal = [])
     {
         $saldoPerBank = $saldoAwal;
@@ -117,7 +150,6 @@ class TransaksiBankController extends Controller
             $nominal = (float) ($trx->nominal ?? 0);
             $bayar = (float) ($trx->bayar ?? 0);
 
-            // Skip pasangan Kas
             if ($bankName === 'kas' && in_array($jenis, ['transfer', 'numpang transfer', 'tarik tunai'])) {
                 continue;
             }
@@ -126,41 +158,29 @@ class TransaksiBankController extends Controller
                 $saldoPerBank[$bankName] = 0;
             }
 
-            // Saldo Awal → set langsung
             if ($trx->is_saldo_awal) {
                 $saldoPerBank[$bankName] = $nominal;
                 continue;
             }
 
-            // ===== Kas =====
             if ($bankName === 'kas') {
                 if ($jenis === 'penambahan kas') {
                     $saldoPerBank[$bankName] += $nominal;
                 } elseif ($jenis === 'pengurangan kas') {
                     $saldoPerBank[$bankName] -= $nominal;
                 }
-            }
-            // ===== Bank selain Kas =====
-            else {
+            } else {
                 if ($jenis === 'tarik tunai') {
                     $saldoPerBank[$bankName] += $nominal;
-                    if (!isset($saldoPerBank['kas'])) {
-                        $saldoPerBank['kas'] = 0;
-                    }
-                    $saldoPerBank['kas'] -= $bayar;
+                    $saldoPerBank['kas'] = ($saldoPerBank['kas'] ?? 0) - $bayar;
                 } elseif (in_array($jenis, ['transfer', 'numpang transfer'])) {
                     if ($jenis !== 'numpang transfer') {
                         $saldoPerBank[$bankName] -= $nominal;
                     }
-                    if (!isset($saldoPerBank['kas'])) {
-                        $saldoPerBank['kas'] = 0;
-                    }
-                    $saldoPerBank['kas'] += $bayar;
+                    $saldoPerBank['kas'] = ($saldoPerBank['kas'] ?? 0) + $bayar;
                 } elseif ($jenis === 'penambahan saldo') {
-                    // hanya bank, Kas tidak kena
                     $saldoPerBank[$bankName] += $nominal;
                 } elseif ($jenis === 'pengurangan saldo') {
-                    // hanya bank, Kas tidak kena
                     $saldoPerBank[$bankName] -= $nominal;
                 }
             }
@@ -171,46 +191,69 @@ class TransaksiBankController extends Controller
 
     public function create($bank_id)
     {
-        $bank = Bank::findOrFail($bank_id);
-        $allowed = ['Tarik Tunai', 'Transfer', 'Numpang Transfer'];
-        $jenisTransaksis = JenisTransaksi::whereIn('nama_transaksi', $allowed)->get();
+        $user = Auth::user();
+        $bank = $this->findAuthorizedBank($bank_id, $user->tenant_id);
+
+        $saldoBank = $this->getSaldoHariIniBank($user->tenant_id, $user->cabang_id, $user->id, $bank);
+        if ($saldoBank <= 0) {
+            return redirect()->route('transaksi-bank')
+                ->with('error', 'Saldo ' . $bank->nama_bank . ' belum tersedia atau kosong. Silakan input saldo awal terlebih dahulu.');
+        }
+
+        $jenisTransaksis = $this->getAllowedJenisTransaksis();
 
         return view('frontend.transaksi_bank.form', compact('bank', 'jenisTransaksis'));
     }
 
     public function store(Request $request)
     {
-        $tenantId = Auth::user()->tenant_id;
+        $user = Auth::user();
+        $tenantId = $user->tenant_id;
+        $cabangId = $user->cabang_id;
+        $userId = $user->id;
 
-        // ✅ Cek limit paket gratis — pakai whereBetween
-        $tenant = Tenant::with('plan')->find($tenantId);
-        if ($tenant && $tenant->plan && $tenant->plan->harga == 0) {
-            $todayCount = TransaksiBank::where('tenant_id', $tenantId)
-                ->whereBetween('waktu_transaksi', [
-                    now()->toDateString() . ' 00:00:00',
-                    now()->toDateString() . ' 23:59:59',
-                ])
-                ->count();
-
-            if ($todayCount >= 20) {
-                return back()->with('error', '⚠️ Paket Gratis hanya 20 transaksi/hari. Upgrade ke PRO!')->withInput();
-            }
-        }
-
-        $request->validate([
-            'bank_id' => 'required',
-            'jenis_transaksi_id' => 'required',
-            'bayar' => 'required|numeric|min:1',
-            'nominal' => 'nullable|numeric|min:1',
+        $request->merge([
+            'nominal' => $request->filled('nominal') ? preg_replace('/\D/', '', (string) $request->nominal) : null,
+            'bayar' => $request->filled('bayar') ? preg_replace('/\D/', '', (string) $request->bayar) : null,
         ]);
 
-        $jenis = JenisTransaksi::findOrFail($request->jenis_transaksi_id);
+        $request->validate([
+            'bank_id' => 'required|integer',
+            'jenis_transaksi_id' => 'required|integer|exists:jenis_transaksis,id',
+            'bayar' => 'required|numeric|min:1',
+            'nominal' => 'nullable|numeric|min:1',
+            'no_tujuan' => 'nullable|string|max:100',
+            'keterangan' => 'nullable|string|max:255',
+        ]);
+
+        $bank = $this->findAuthorizedBank($request->bank_id, $tenantId);
+
+        $jenis = $this->getAllowedJenisTransaksis()->firstWhere('id', (int) $request->jenis_transaksi_id);
+        if (!$jenis) {
+            abort(404);
+        }
+
         $isNumpangTransfer = $jenis->nama_transaksi === 'Numpang Transfer';
 
-        $nominal = $isNumpangTransfer ? 0 : ($request->nominal ?? 0);
-        $bayar = $request->bayar;
-        $bankId = $request->bank_id;
-        $kasId = Bank::where('nama_bank', 'Kas')->first()?->id ?? 7;
+        if (!$isNumpangTransfer && (empty($request->nominal) || $request->nominal < 1)) {
+            return back()->with('error', 'Nominal transaksi wajib diisi.')->withInput();
+        }
+
+        $nominal = $isNumpangTransfer ? 0 : (float) ($request->nominal ?? 0);
+        $bayar = (float) $request->bayar;
+        $bankId = $bank->id;
+
+        $kasBank = Bank::whereRaw('LOWER(TRIM(nama_bank)) = ?', ['kas'])
+            ->where(function ($q) use ($tenantId) {
+                $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+            })
+            ->first();
+
+        if (!$kasBank) {
+            return back()->with('error', 'Rekening Kas tidak ditemukan untuk toko ini.')->withInput();
+        }
+
+        $kasId = $kasBank->id;
 
         if (!$isNumpangTransfer) {
             if ($jenis->nama_transaksi === 'Tarik Tunai' && $nominal < $bayar) {
@@ -221,10 +264,7 @@ class TransaksiBankController extends Controller
             }
         }
 
-        $cabangId = Auth::user()->cabang_id;
-        $userId = Auth::id();
         $waktu = now();
-
         $bankDebit = $bankKredit = $kasDebit = $kasKredit = 0;
 
         if ($jenis->nama_transaksi == 'Transfer') {
@@ -237,8 +277,33 @@ class TransaksiBankController extends Controller
             $kasDebit = $bayar;
         }
 
-        // ✅ Pakai transaction supaya 2 insert tidak terpisah
-        DB::transaction(function () use ($bankId, $kasId, $userId, $jenis, $nominal, $bayar, $bankDebit, $bankKredit, $kasDebit, $kasKredit, $request, $waktu, $cabangId, $tenantId) {
+        $hasil = DB::transaction(function () use ($bank, $bankId, $kasId, $userId, $jenis, $nominal, $bayar, $bankDebit, $bankKredit, $kasDebit, $kasKredit, $request, $waktu, $cabangId, $tenantId) {
+            $tenant = Tenant::with('plan')->lockForUpdate()->find($tenantId);
+
+            if ($tenant && $tenant->plan && $tenant->plan->harga == 0) {
+                $todayCount = TransaksiBank::where('tenant_id', $tenantId)
+                    ->whereBetween('waktu_transaksi', [
+                        now()->toDateString() . ' 00:00:00',
+                        now()->toDateString() . ' 23:59:59',
+                    ])
+                    ->count();
+
+                if ($todayCount >= 20) {
+                    return ['status' => 'limit'];
+                }
+            }
+
+            Bank::where('id', $bankId)->lockForUpdate()->first();
+
+            $saldoBank = $this->getSaldoHariIniBank($tenantId, $cabangId, $userId, $bank);
+            if ($saldoBank <= 0) {
+                return ['status' => 'saldo_kosong'];
+            }
+
+            if ($jenis->nama_transaksi === 'Transfer' && $nominal > $saldoBank) {
+                return ['status' => 'saldo_kurang', 'saldo' => $saldoBank];
+            }
+
             TransaksiBank::create([
                 'bank_id' => $bankId,
                 'user_id' => $userId,
@@ -273,7 +338,24 @@ class TransaksiBankController extends Controller
                 'tenant_id' => $tenantId,
                 'is_saldo_awal' => 0,
             ]);
+
+            return ['status' => 'ok'];
         });
+
+        if ($hasil['status'] === 'limit') {
+            return back()->with('error', '⚠️ Paket Gratis hanya 20 transaksi/hari. Upgrade ke PRO!')->withInput();
+        }
+
+        if ($hasil['status'] === 'saldo_kosong') {
+            return redirect()->route('transaksi-bank')
+                ->with('error', 'Saldo ' . $bank->nama_bank . ' belum tersedia atau kosong. Silakan input saldo awal terlebih dahulu.');
+        }
+
+        if ($hasil['status'] === 'saldo_kurang') {
+            return back()
+                ->with('error', 'Saldo ' . $bank->nama_bank . ' tidak mencukupi (Sisa: Rp ' . number_format($hasil['saldo'], 0, ',', '.') . ').')
+                ->withInput();
+        }
 
         ActivityLog::log('create', 'transaksi', 'Transaksi baru - Rp ' . number_format($bayar));
 
@@ -283,15 +365,17 @@ class TransaksiBankController extends Controller
     public function detail($bank_id, Request $request)
     {
         $tanggal = $request->tanggal ?? now()->toDateString();
-        $tenantId = Auth::user()->tenant_id;
-        $cabangId = Auth::user()->cabang_id;
-        $userId = Auth::id();
+        $user = Auth::user();
+        $tenantId = $user->tenant_id;
+        $cabangId = $user->cabang_id;
+        $userId = $user->id;
 
-        $bank = Bank::findOrFail($bank_id);
+        $bank = $this->findAuthorizedBank($bank_id, $tenantId);
+        $bankName = strtolower(trim($bank->nama_bank));
 
-        // ✅ Pakai whereBetween
+        // 1x query saja untuk transaksi hari ini (tidak dobel dengan getSaldoHariIniBank)
         $transaksis = TransaksiBank::with('jenis_transaksi')
-            ->where('bank_id', $bank_id)
+            ->where('bank_id', $bank->id)
             ->where('tenant_id', $tenantId)
             ->where('cabang_id', $cabangId)
             ->where('user_id', $userId)
@@ -303,64 +387,38 @@ class TransaksiBankController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $saldoSebelumnya = $this->getSaldoSebelumTanggal($tenantId, $cabangId, $userId, $tanggal);
-        $bankName = strtolower(trim($bank->nama_bank));
-        $runningSaldo = $saldoSebelumnya[$bankName] ?? 0;
-
-        // ✅ Pakai method yang sama dengan index() biar konsisten
-        $transaksis->transform(function ($trx) use (&$runningSaldo, $bankName) {
+        // Hitung saldo hari ini sekaligus running saldo per baris dalam satu loop
+        $saldoHariIni = 0.0;
+        foreach ($transaksis as $trx) {
             $jenis = strtolower(trim($trx->jenis_transaksi->nama_transaksi ?? ''));
             $nominal = (float) ($trx->nominal ?? 0);
             $bayar = (float) ($trx->bayar ?? 0);
 
             if ($trx->is_saldo_awal) {
-                $runningSaldo = $nominal;
-            } else {
-                if ($bankName === 'kas') {
-                    if ($jenis === 'penambahan kas') {
-                        $runningSaldo += $nominal;
-                    } elseif ($jenis === 'pengurangan kas') {
-                        $runningSaldo -= $nominal;
-                    } elseif ($jenis === 'tarik tunai') {
-                        $runningSaldo -= $bayar;
-                    } elseif (in_array($jenis, ['transfer', 'numpang transfer'])) {
-                        $runningSaldo += $bayar;
-                    }
-                } else {
-                    if ($jenis === 'tarik tunai') {
-                        $runningSaldo += $nominal;
-                    } elseif (in_array($jenis, ['transfer', 'numpang transfer'])) {
-                        if ($jenis !== 'numpang transfer') {
-                            $runningSaldo -= $nominal;
-                        }
-                    } elseif ($jenis === 'penambahan saldo') {
-                        $runningSaldo += $nominal;
-                    } elseif ($jenis === 'pengurangan saldo') {
-                        $runningSaldo -= $nominal;
-                    }
-                }
+                $saldoHariIni = $nominal;
+            } elseif ($jenis === 'tarik tunai' || $jenis === 'penambahan saldo') {
+                $saldoHariIni += $nominal;
+            } elseif ($jenis === 'transfer' || $jenis === 'pengurangan saldo') {
+                $saldoHariIni -= $nominal;
             }
 
-            $trx->saldo_akhir_hitung = $runningSaldo;
-            $trx->saldo_kas_hitung = $runningSaldo;
+            $trx->saldo_akhir_hitung = $saldoHariIni;
+            $trx->saldo_kas_hitung = $saldoHariIni;
+        }
 
-            return $trx;
-        });
+        if ($saldoHariIni <= 0) {
+            return redirect()->route('transaksi-bank')
+                ->with('error', 'Saldo ' . $bank->nama_bank . ' belum tersedia atau kosong. Silakan input saldo awal terlebih dahulu.');
+        }
 
-        $saldo = $runningSaldo;
-
-        $allowed = ['Tarik Tunai', 'Transfer', 'Numpang Transfer'];
-        $jenisTransaksis = JenisTransaksi::whereIn('nama_transaksi', $allowed)->get();
-        $users = User::with('cabang')->get();
-        $cabangs = Cabang::all();
+        $saldo = $saldoHariIni;
+        $jenisTransaksis = $this->getAllowedJenisTransaksis();
 
         return view('frontend.transaksi_bank.detail', compact(
             'bank',
             'transaksis',
             'saldo',
             'jenisTransaksis',
-            'users',
-            'cabangs',
             'tanggal'
         ));
     }

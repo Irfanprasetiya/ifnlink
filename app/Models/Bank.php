@@ -8,7 +8,7 @@ class Bank extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['nama_bank', 'tenant_id'];
+    protected $fillable = ['nama_bank', 'kategori', 'tenant_id'];
 
     public function transaksis()
     {

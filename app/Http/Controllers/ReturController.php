@@ -2,21 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ProdukKonter;
 use App\Models\Retur;
 use App\Models\ReturDetail;
-use App\Models\Penjualan;
-use App\Models\PenjualanDetail;
-use App\Models\ProdukKonter;
-use App\Models\Voucher;
 use App\Models\StokHistory;
+use App\Models\Voucher;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class ReturController extends Controller
 {
-
     /**
      * Form ajukan retur (User)
      */
@@ -24,10 +22,11 @@ class ReturController extends Controller
     {
         $user = Auth::user();
 
-        // Produk tersedia di cabang user
-        $produks = ProdukKonter::with('voucher')
+        $produks = ProdukKonter::with('voucher:id,nama_produk,harga_jual,kategori_id')
+            ->where('tenant_id', $user->tenant_id)
             ->where('cabang_id', $user->cabang_id)
             ->where('stok', '>', 0)
+            ->orderByDesc('stok')
             ->get();
 
         return view('frontend.retur.create', compact('produks'));
@@ -40,53 +39,83 @@ class ReturController extends Controller
     {
         $request->validate([
             'items' => 'required|array|min:1',
-            'items.*.voucher_id' => 'required|exists:vouchers,id',
+            'items.*.voucher_id' => 'required|integer',
             'items.*.qty' => 'sometimes|integer|min:0',
-            'alasan' => 'nullable|string',
+            'alasan' => 'nullable|string|max:500',
         ]);
 
         $user = Auth::user();
+        $tenantId = (int) $user->tenant_id;
+        $cabangId = (int) $user->cabang_id;
 
-        // Filter item dengan qty > 0
-        $items = collect($request->items)->filter(function ($item) {
-            return ($item['qty'] ?? 0) > 0;
-        });
+        $groupedItems = collect($request->items)
+            ->filter(fn($item) => (int) ($item['qty'] ?? 0) > 0)
+            ->groupBy('voucher_id')
+            ->map(fn($rows, $voucherId) => [
+                'voucher_id' => (int) $voucherId,
+                'qty' => (int) $rows->sum(fn($r) => (int) $r['qty']),
+            ])
+            ->values();
 
-        if ($items->isEmpty()) {
-            return back()->with('error', 'Pilih minimal satu produk dengan qty lebih dari 0');
+        if ($groupedItems->isEmpty()) {
+            return back()->with('error', 'Pilih minimal satu produk dengan qty lebih dari 0')->withInput();
         }
+
+        $voucherIds = $groupedItems->pluck('voucher_id')->unique()->values();
 
         DB::beginTransaction();
 
         try {
+            $vouchersById = Voucher::where('tenant_id', $tenantId)
+                ->whereIn('id', $voucherIds)
+                ->select(['id', 'nama_produk', 'harga_jual'])
+                ->get()
+                ->keyBy('id');
+
+            $produksByVoucher = ProdukKonter::where('tenant_id', $tenantId)
+                ->where('cabang_id', $cabangId)
+                ->whereIn('voucher_id', $voucherIds)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('voucher_id');
+
             $totalRefund = 0;
             $returItems = [];
 
-            foreach ($items as $item) {
-                $produk = ProdukKonter::where('voucher_id', $item['voucher_id'])
-                    ->where('cabang_id', $user->cabang_id)
-                    ->first();
+            foreach ($groupedItems as $item) {
+                $voucherId = $item['voucher_id'];
+                $qty = $item['qty'];
 
-                if (!$produk || $produk->stok < $item['qty']) {
-                    throw new \Exception('Stok tidak cukup');
+                $voucher = $vouchersById->get($voucherId);
+                if (!$voucher) {
+                    throw new \Exception('Produk voucher tidak ditemukan atau tidak valid.');
                 }
 
-                $voucher = Voucher::find($item['voucher_id']);
-                $subtotal = $voucher->harga_jual * $item['qty'];
+                $produk = $produksByVoucher->get($voucherId);
+                if (!$produk || (int) $produk->stok < $qty) {
+                    $sisaStok = (int) ($produk->stok ?? 0);
+                    throw new \Exception("Stok {$voucher->nama_produk} tidak mencukupi (Sisa: {$sisaStok}).");
+                }
+
+                $hargaSatuan = (float) $voucher->harga_jual;
+                $subtotal = $hargaSatuan * $qty;
                 $totalRefund += $subtotal;
 
                 $returItems[] = [
                     'voucher_id' => $voucher->id,
-                    'qty' => $item['qty'],
-                    'harga_satuan' => $voucher->harga_jual,
+                    'qty' => $qty,
+                    'harga_satuan' => $hargaSatuan,
                     'subtotal' => $subtotal,
                 ];
             }
 
+            $nowWib = Carbon::now('Asia/Jakarta');
+            $kodeRetur = 'RET-' . $nowWib->format('Ymd') . '-' . strtoupper(Str::random(6));
+
             $retur = Retur::create([
-                'kode_retur' => 'RET-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
-                'tenant_id' => $user->tenant_id,
-                'cabang_id' => $user->cabang_id,
+                'kode_retur' => $kodeRetur,
+                'tenant_id' => $tenantId,
+                'cabang_id' => $cabangId,
                 'user_id' => $user->id,
                 'total_refund' => $totalRefund,
                 'alasan' => $request->alasan,
@@ -107,10 +136,9 @@ class ReturController extends Controller
 
             return redirect()->route('retur.riwayat')
                 ->with('success', 'Pengajuan retur berhasil dikirim, menunggu approval admin');
-
-        } catch (\Exception $e) {
-            DB::rollback();
-            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            return back()->with('error', $e->getMessage())->withInput();
         }
     }
 
@@ -121,10 +149,14 @@ class ReturController extends Controller
     {
         $user = Auth::user();
 
-        $returs = Retur::with(['details.voucher', 'penjualan'])
+        $returs = Retur::with([
+            'details:id,retur_id,voucher_id,qty,harga_satuan,subtotal',
+            'details.voucher:id,nama_produk',
+            'penjualan:id,kode_transaksi',
+        ])
             ->where('tenant_id', $user->tenant_id)
             ->where('cabang_id', $user->cabang_id)
-            ->orderBy('created_at', 'desc')
+            ->orderByDesc('created_at')
             ->paginate(20);
 
         return view('frontend.retur.riwayat', compact('returs'));
@@ -137,10 +169,16 @@ class ReturController extends Controller
     {
         $user = Auth::user();
 
-        $returs = Retur::with(['details.voucher', 'user', 'cabang', 'penjualan'])
+        $returs = Retur::with([
+            'details:id,retur_id,voucher_id,qty,harga_satuan,subtotal',
+            'details.voucher:id,nama_produk',
+            'user:id,name',
+            'cabang:id,nama_cabang',
+            'penjualan:id,kode_transaksi',
+        ])
             ->where('tenant_id', $user->tenant_id)
-            ->orderBy('status')
-            ->orderBy('created_at', 'desc')
+            ->orderByRaw("CASE WHEN status = 'pending' THEN 0 WHEN status = 'approved' THEN 1 ELSE 2 END")
+            ->orderByDesc('created_at')
             ->paginate(20);
 
         return view('retur.index', compact('returs'));
@@ -153,7 +191,12 @@ class ReturController extends Controller
     {
         $user = Auth::user();
 
-        $retur = Retur::with(['details.voucher', 'user', 'cabang', 'penjualan.details.voucher'])
+        $retur = Retur::with([
+            'details.voucher',
+            'user:id,name',
+            'cabang:id,nama_cabang',
+            'penjualan.details.voucher',
+        ])
             ->where('tenant_id', $user->tenant_id)
             ->findOrFail($id);
 
@@ -166,32 +209,47 @@ class ReturController extends Controller
     public function approve($id)
     {
         $user = Auth::user();
-
-        $retur = Retur::where('tenant_id', $user->tenant_id)
-            ->where('status', 'pending')
-            ->findOrFail($id);
+        $tenantId = (int) $user->tenant_id;
 
         DB::beginTransaction();
 
         try {
-            // ✅ Kurangi stok (barang rusak dikeluarkan)
-            foreach ($retur->details as $detail) {
-                $produk = ProdukKonter::where('voucher_id', $detail->voucher_id)
-                    ->where('cabang_id', $retur->cabang_id)
-                    ->first();
+            $retur = Retur::with('details.voucher:id,nama_produk')
+                ->where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-                if ($produk) {
-                    $produk->update([
-                        'stok' => $produk->stok - $detail->qty, // ✅ Kurangi
-                    ]);
+            if ($retur->status !== 'pending') {
+                throw new \Exception('Pengajuan retur ini sudah diproses sebelumnya.');
+            }
+
+            $voucherIds = $retur->details->pluck('voucher_id')->unique()->values();
+
+            $produksByVoucher = ProdukKonter::where('tenant_id', $tenantId)
+                ->where('cabang_id', $retur->cabang_id)
+                ->whereIn('voucher_id', $voucherIds)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('voucher_id');
+
+            foreach ($retur->details as $detail) {
+                $qty = (int) $detail->qty;
+                $produk = $produksByVoucher->get($detail->voucher_id);
+
+                if (!$produk || (int) $produk->stok < $qty) {
+                    $namaProduk = $detail->voucher->nama_produk ?? 'Produk';
+                    $sisaStok = (int) ($produk->stok ?? 0);
+                    throw new \Exception("Gagal approve: Stok {$namaProduk} saat ini tidak mencukupi (Sisa: {$sisaStok}).");
                 }
+
+                $produk->decrement('stok', $qty);
 
                 StokHistory::create([
                     'tenant_id' => $retur->tenant_id,
                     'cabang_id' => $retur->cabang_id,
                     'voucher_id' => $detail->voucher_id,
-                    'jenis' => 'retur', // Jenis retur = barang keluar
-                    'qty' => $detail->qty,
+                    'jenis' => 'retur',
+                    'qty' => $qty,
                     'keterangan' => 'Retur #' . $retur->kode_retur,
                     'user_id' => $user->id,
                 ]);
@@ -200,15 +258,14 @@ class ReturController extends Controller
             $retur->update([
                 'status' => 'approved',
                 'approved_by' => $user->id,
-                'approved_at' => now(),
+                'approved_at' => Carbon::now('Asia/Jakarta'),
             ]);
 
             DB::commit();
 
             return back()->with('success', 'Retur disetujui, stok dikurangi');
-
-        } catch (\Exception $e) {
-            DB::rollback();
+        } catch (\Throwable $e) {
+            DB::rollBack();
             return back()->with('error', $e->getMessage());
         }
     }
@@ -220,15 +277,18 @@ class ReturController extends Controller
     {
         $user = Auth::user();
 
-        $retur = Retur::where('tenant_id', $user->tenant_id)
+        $updated = Retur::where('tenant_id', $user->tenant_id)
+            ->where('id', $id)
             ->where('status', 'pending')
-            ->findOrFail($id);
+            ->update([
+                'status' => 'rejected',
+                'approved_by' => $user->id,
+                'approved_at' => Carbon::now('Asia/Jakarta'),
+            ]);
 
-        $retur->update([
-            'status' => 'rejected',
-            'approved_by' => $user->id,
-            'approved_at' => now(),
-        ]);
+        if (!$updated) {
+            return back()->with('error', 'Pengajuan retur tidak ditemukan atau sudah diproses.');
+        }
 
         return back()->with('success', 'Retur ditolak');
     }

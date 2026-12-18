@@ -4,24 +4,42 @@ namespace App\Http\Controllers;
 
 use App\Models\Cabang;
 use App\Models\HargaCabang;
-use App\Models\Voucher;
-use App\Models\ProdukKonter;
 use App\Models\Penjualan;
 use App\Models\PenjualanDetail;
+use App\Models\ProdukKonter;
 use App\Models\StokHistory;
-use Illuminate\Support\Str;
+use App\Models\Voucher;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class PosController extends Controller
 {
-    /**
-     * Halaman POS/Kasir
-     */
+    private function getHargaCustoms(int $tenantId, ?int $cabangId, ?string $tanggal = null): array
+    {
+        if (!$cabangId) {
+            return [];
+        }
+
+        $targetDate = $tanggal ?: Carbon::today('Asia/Jakarta')->toDateString();
+
+        return HargaCabang::query()
+            ->where('tenant_id', $tenantId)
+            ->where('cabang_id', $cabangId)
+            ->aktif($targetDate)
+            ->orderByDesc('tanggal_mulai')
+            ->orderByDesc('id')
+            ->pluck('harga_jual', 'voucher_id')
+            ->toArray();
+    }
+
     public function index()
     {
         $user = Auth::user();
+        $today = Carbon::today('Asia/Jakarta')->toDateString();
 
         $produks = ProdukKonter::query()
             ->select(['id', 'voucher_id', 'cabang_id', 'tenant_id', 'stok'])
@@ -29,23 +47,22 @@ class PosController extends Controller
                 'voucher' => function ($q) {
                     $q->select(['id', 'nama_produk', 'harga_jual', 'kategori_id'])
                         ->with('kategori:id,nama_kategori');
-                }
+                },
             ])
             ->where('cabang_id', $user->cabang_id)
-            ->where('tenant_id', $user->tenant_id) // ✅ Tambahan safety
-            ->orderBy('stok', 'desc')
+            ->where('tenant_id', $user->tenant_id)
+            ->orderByDesc('stok')
             ->get();
 
-        // ✅ Ambil semua harga custom untuk cabang ini (1 query saja)
-        $hargaCustoms = HargaCabang::forCabang($user->cabang_id)
-            ->aktif()
-            ->pluck('harga_jual', 'voucher_id')
-            ->toArray();
+        $hargaCustoms = $this->getHargaCustoms((int) $user->tenant_id, $user->cabang_id ? (int) $user->cabang_id : null, $today);
 
-        // ✅ Override harga jual per produk kalau ada custom
         foreach ($produks as $produk) {
-            if (isset($hargaCustoms[$produk->voucher_id])) {
-                $produk->voucher->harga_jual = $hargaCustoms[$produk->voucher_id];
+            if (!$produk->voucher) {
+                continue;
+            }
+
+            if (array_key_exists($produk->voucher_id, $hargaCustoms)) {
+                $produk->voucher->harga_jual = (float) $hargaCustoms[$produk->voucher_id];
                 $produk->voucher->is_custom_harga = true;
             } else {
                 $produk->voucher->is_custom_harga = false;
@@ -55,14 +72,25 @@ class PosController extends Controller
         return view('frontend.pos.index', compact('produks'));
     }
 
-    /**
-     * Simpan Transaksi POS
-     */
     public function store(Request $request)
     {
+        $sanitizedItems = collect($request->input('items', []))->map(function ($item) {
+            $item['diskon'] = isset($item['diskon']) && $item['diskon'] !== null && $item['diskon'] !== ''
+                ? (int) preg_replace('/\D/', '', (string) $item['diskon'])
+                : 0;
+            $item['qty'] = isset($item['qty']) ? (int) preg_replace('/\D/', '', (string) $item['qty']) : 0;
+            return $item;
+        })->all();
+
+        $request->merge([
+            'items' => $sanitizedItems,
+            'bayar' => $request->filled('bayar') ? (int) preg_replace('/\D/', '', (string) $request->bayar) : null,
+            'diskon' => $request->filled('diskon') ? (int) preg_replace('/\D/', '', (string) $request->diskon) : 0,
+        ]);
+
         $request->validate([
             'items' => 'required|array|min:1',
-            'items.*.voucher_id' => 'required|exists:vouchers,id',
+            'items.*.voucher_id' => 'required|integer|exists:vouchers,id',
             'items.*.qty' => 'required|integer|min:1',
             'items.*.diskon' => 'nullable|numeric|min:0',
             'bayar' => 'required|numeric|min:0',
@@ -70,6 +98,7 @@ class PosController extends Controller
         ]);
 
         $user = Auth::user();
+        $today = Carbon::today('Asia/Jakarta')->toDateString();
 
         DB::beginTransaction();
 
@@ -78,35 +107,49 @@ class PosController extends Controller
             $totalDiskonItem = 0;
             $items = [];
 
-            // ✅ Ambil semua harga custom untuk cabang ini (1 query, hemat)
-            $hargaCustoms = HargaCabang::forCabang($user->cabang_id)
-                ->aktif()
-                ->pluck('harga_jual', 'voucher_id')
-                ->toArray();
+            $hargaCustoms = $this->getHargaCustoms(
+                (int) $user->tenant_id,
+                $user->cabang_id ? (int) $user->cabang_id : null,
+                $today
+            );
 
-            // Cek stok & hitung total
+            $requestedVoucherIds = collect($request->items)->pluck('voucher_id')->unique()->values();
+
+            $produksByVoucher = ProdukKonter::whereIn('voucher_id', $requestedVoucherIds)
+                ->where('cabang_id', $user->cabang_id)
+                ->where('tenant_id', $user->tenant_id)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('voucher_id');
+
+            $vouchersById = Voucher::whereIn('id', $requestedVoucherIds)
+                ->where(function ($q) use ($user) {
+                    $q->where('tenant_id', $user->tenant_id)->orWhereNull('tenant_id');
+                })
+                ->select(['id', 'harga_jual'])
+                ->get()
+                ->keyBy('id');
+
             foreach ($request->items as $item) {
-                $produk = ProdukKonter::where('voucher_id', $item['voucher_id'])
-                    ->where('cabang_id', $user->cabang_id)
-                    ->first();
+                $qty = (int) $item['qty'];
+                $diskonItem = (float) ($item['diskon'] ?? 0);
+                $voucherId = (int) $item['voucher_id'];
 
-                if (!$produk || $produk->stok < $item['qty']) {
-                    throw new \Exception('Stok tidak cukup untuk salah satu produk');
+                $produk = $produksByVoucher->get($voucherId);
+                if (!$produk || $produk->stok < $qty) {
+                    throw new \Exception('Stok tidak cukup untuk salah satu produk.');
                 }
 
-                $voucher = Voucher::find($item['voucher_id']);
+                $voucher = $vouchersById->get($voucherId);
+                if (!$voucher) {
+                    throw new \Exception('Produk tidak ditemukan.');
+                }
 
-                // ✅ PAKAI HARGA CUSTOM kalau ada, kalau tidak pakai master
-                $hargaSatuan = $hargaCustoms[$voucher->id] ?? $voucher->harga_jual;
+                $hargaSatuan = (float) ($hargaCustoms[$voucher->id] ?? $voucher->harga_jual);
+                $subtotal = $hargaSatuan * $qty;
 
-                $subtotal = $hargaSatuan * $item['qty'];
-
-                // ✅ Ambil diskon per item
-                $diskonItem = $item['diskon'] ?? 0;
-
-                // Validasi diskon item tidak melebihi subtotal
                 if ($diskonItem > $subtotal) {
-                    throw new \Exception('Diskon item tidak boleh melebihi subtotal');
+                    throw new \Exception('Diskon item tidak boleh melebihi subtotal.');
                 }
 
                 $totalSetelahDiskonItem = $subtotal - $diskonItem;
@@ -115,8 +158,8 @@ class PosController extends Controller
 
                 $items[] = [
                     'voucher_id' => $voucher->id,
-                    'qty' => $item['qty'],
-                    'harga_satuan' => $hargaSatuan,   // ✅ Simpan harga yang dipakai
+                    'qty' => $qty,
+                    'harga_satuan' => $hargaSatuan,
                     'subtotal' => $subtotal,
                     'diskon' => $diskonItem,
                     'total_setelah_diskon' => $totalSetelahDiskonItem,
@@ -124,44 +167,42 @@ class PosController extends Controller
                 ];
             }
 
-            // ✅ Hitung diskon total
-            $diskonTambahan = $request->diskon ?? 0;
-            $totalSetelahDiskonItem = $totalHarga - $totalDiskonItem;
-            $totalSetelahDiskon = $totalSetelahDiskonItem - $diskonTambahan;
+            $diskonTambahan = (float) ($request->diskon ?? 0);
+            $sisaSetelahDiskonItem = $totalHarga - $totalDiskonItem;
+            $totalSetelahDiskon = $sisaSetelahDiskonItem - $diskonTambahan;
 
-            // Validasi diskon tidak melebihi total
             if ($totalDiskonItem > $totalHarga) {
-                throw new \Exception('Total diskon item tidak boleh melebihi total');
+                throw new \Exception('Total diskon item tidak boleh melebihi total.');
             }
 
-            if ($diskonTambahan > $totalSetelahDiskonItem) {
-                throw new \Exception('Diskon tambahan tidak boleh melebihi total setelah diskon item');
+            if ($diskonTambahan > $sisaSetelahDiskonItem) {
+                throw new \Exception('Diskon tambahan tidak boleh melebihi total setelah diskon item.');
             }
 
             if ($totalSetelahDiskon < 0) {
-                throw new \Exception('Total tidak boleh negatif');
+                throw new \Exception('Total tidak boleh negatif.');
             }
 
-            // Validasi bayar pakai total setelah diskon
-            if ($request->bayar < $totalSetelahDiskon) {
-                throw new \Exception('Nominal bayar kurang');
+            $bayar = (float) $request->bayar;
+            if ($bayar < $totalSetelahDiskon) {
+                throw new \Exception('Nominal bayar kurang.');
             }
 
-            // Simpan penjualan
+            $kodeTransaksi = 'TRX-' . Carbon::now('Asia/Jakarta')->format('Ymd') . '-' . strtoupper(Str::random(6));
+
             $penjualan = Penjualan::create([
-                'kode_transaksi' => 'TRX-' . date('Ymd') . '-' . strtoupper(Str::random(6)),
+                'kode_transaksi' => $kodeTransaksi,
                 'user_id' => $user->id,
                 'tenant_id' => $user->tenant_id,
                 'cabang_id' => $user->cabang_id,
                 'total_harga' => $totalHarga,
                 'diskon' => $totalDiskonItem + $diskonTambahan,
                 'total_setelah_diskon' => $totalSetelahDiskon,
-                'bayar' => $request->bayar,
-                'kembalian' => $request->bayar - $totalSetelahDiskon,
+                'bayar' => $bayar,
+                'kembalian' => $bayar - $totalSetelahDiskon,
                 'status' => 'lunas',
             ]);
 
-            // Simpan detail & kurangi stok
             foreach ($items as $item) {
                 PenjualanDetail::create([
                     'penjualan_id' => $penjualan->id,
@@ -175,12 +216,8 @@ class PosController extends Controller
                     'total_setelah_diskon' => $item['total_setelah_diskon'],
                 ]);
 
-                // Kurangi stok
-                $item['produk_konter']->update([
-                    'stok' => $item['produk_konter']->stok - $item['qty'],
-                ]);
+                $item['produk_konter']->decrement('stok', $item['qty']);
 
-                // Catat history stok
                 StokHistory::create([
                     'tenant_id' => $user->tenant_id,
                     'cabang_id' => $user->cabang_id,
@@ -201,40 +238,38 @@ class PosController extends Controller
                 'kembalian' => $penjualan->kembalian,
                 'message' => 'Transaksi berhasil',
             ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
 
-        } catch (\Exception $e) {
-            DB::rollback();
             return response()->json([
                 'success' => false,
                 'message' => $e->getMessage(),
             ], 422);
         }
     }
-    /**
-     * Laporan penjualan
-     */
+
     public function laporan(Request $request)
     {
         $user = Auth::user();
 
-        // ✅ Default: hari ini
-        $startDate = $request->start_date ?? now()->toDateString();
-        $endDate = $request->end_date ?? now()->toDateString();
+        $startDate = $request->start_date ?? Carbon::today('Asia/Jakarta')->toDateString();
+        $endDate = $request->end_date ?? Carbon::today('Asia/Jakarta')->toDateString();
 
-        $query = Penjualan::with(['details.voucher.kategori', 'user'])
+        $penjualans = Penjualan::with(['details.voucher.kategori', 'user'])
             ->where('tenant_id', $user->tenant_id)
             ->where('cabang_id', $user->cabang_id)
             ->whereBetween('created_at', [
-                $startDate . ' 00:00:00',
-                $endDate . ' 23:59:59',
-            ]);
-
-        $penjualans = $query->orderBy('created_at', 'asc')->get();
+                Carbon::parse($startDate, 'Asia/Jakarta')->startOfDay(),
+                Carbon::parse($endDate, 'Asia/Jakarta')->endOfDay(),
+            ])
+            ->orderBy('created_at', 'asc')
+            ->get();
 
         $totalPenjualan = $penjualans->sum('total_setelah_diskon');
         $totalTransaksi = $penjualans->count();
-        $totalProdukTerjual = PenjualanDetail::whereIn('penjualan_id', $penjualans->pluck('id'))
-            ->sum('qty');
+        $totalProdukTerjual = $penjualans->sum(function ($p) {
+            return $p->details->sum('qty');
+        });
 
         return view('frontend.pos.laporan', compact(
             'penjualans',
@@ -246,25 +281,21 @@ class PosController extends Controller
         ));
     }
 
-    /**
-     * Laporan POS untuk Admin (semua cabang)
-     */
     public function adminLaporan(Request $request)
     {
         $user = Auth::user();
 
-        $startDate = $request->start_date ?? now()->toDateString();
-        $endDate = $request->end_date ?? now()->toDateString();
+        $startDate = $request->start_date ?? Carbon::today('Asia/Jakarta')->toDateString();
+        $endDate = $request->end_date ?? Carbon::today('Asia/Jakarta')->toDateString();
 
         $query = Penjualan::with(['details.voucher.kategori', 'user', 'cabang'])
             ->where('tenant_id', $user->tenant_id)
             ->whereBetween('created_at', [
-                $startDate . ' 00:00:00',
-                $endDate . ' 23:59:59',
+                Carbon::parse($startDate, 'Asia/Jakarta')->startOfDay(),
+                Carbon::parse($endDate, 'Asia/Jakarta')->endOfDay(),
             ]);
 
-        // Filter cabang (admin bisa filter per cabang)
-        if ($request->cabang_id) {
+        if ($request->filled('cabang_id')) {
             $query->where('cabang_id', $request->cabang_id);
         }
 
@@ -272,15 +303,17 @@ class PosController extends Controller
 
         $totalPenjualan = $penjualans->sum('total_setelah_diskon');
         $totalTransaksi = $penjualans->count();
-        $totalProdukTerjual = PenjualanDetail::whereIn('penjualan_id', $penjualans->pluck('id'))->sum('qty');
+        $totalProdukTerjual = $penjualans->sum(function ($p) {
+            return $p->details->sum('qty');
+        });
 
-        $cabangs = Cabang::where('tenant_id', $user->tenant_id)
-            ->orWhereNull('tenant_id')
-            ->get();
+        $cabangs = Cabang::where(function ($q) use ($user) {
+            $q->where('tenant_id', $user->tenant_id)->orWhereNull('tenant_id');
+        })->get();
 
-        $allVouchers = Voucher::where('tenant_id', $user->tenant_id)
-            ->orWhereNull('tenant_id')
-            ->get();
+        $allVouchers = Voucher::where(function ($q) use ($user) {
+            $q->where('tenant_id', $user->tenant_id)->orWhereNull('tenant_id');
+        })->get();
 
         return view('admin_pos.laporan', compact(
             'penjualans',
@@ -294,24 +327,21 @@ class PosController extends Controller
         ));
     }
 
-    /**
-     * PDF laporan POS Admin
-     */
     public function adminLaporanPdf(Request $request)
     {
         $user = Auth::user();
 
-        $startDate = $request->start_date ?? now()->toDateString();
-        $endDate = $request->end_date ?? now()->toDateString();
+        $startDate = $request->start_date ?? Carbon::today('Asia/Jakarta')->toDateString();
+        $endDate = $request->end_date ?? Carbon::today('Asia/Jakarta')->toDateString();
 
         $query = Penjualan::with(['details.voucher.kategori', 'cabang', 'user'])
             ->where('tenant_id', $user->tenant_id)
             ->whereBetween('created_at', [
-                $startDate . ' 00:00:00',
-                $endDate . ' 23:59:59',
+                Carbon::parse($startDate, 'Asia/Jakarta')->startOfDay(),
+                Carbon::parse($endDate, 'Asia/Jakarta')->endOfDay(),
             ]);
 
-        if ($request->cabang_id) {
+        if ($request->filled('cabang_id')) {
             $query->where('cabang_id', $request->cabang_id);
         }
 
@@ -319,7 +349,9 @@ class PosController extends Controller
 
         $totalPenjualan = $penjualans->sum('total_setelah_diskon');
         $totalTransaksi = $penjualans->count();
-        $totalProdukTerjual = PenjualanDetail::whereIn('penjualan_id', $penjualans->pluck('id'))->sum('qty');
+        $totalProdukTerjual = $penjualans->sum(function ($p) {
+            return $p->details->sum('qty');
+        });
 
         $pdf = \PDF::loadView('admin_pos.pdf', compact(
             'penjualans',
@@ -333,24 +365,21 @@ class PosController extends Controller
         return $pdf->download('laporan-pos-admin-' . $startDate . '-sd-' . $endDate . '.pdf');
     }
 
-    /**
-     * Excel laporan POS Admin
-     */
     public function adminLaporanExcel(Request $request)
     {
         $user = Auth::user();
 
-        $startDate = $request->start_date ?? now()->toDateString();
-        $endDate = $request->end_date ?? now()->toDateString();
+        $startDate = $request->start_date ?? Carbon::today('Asia/Jakarta')->toDateString();
+        $endDate = $request->end_date ?? Carbon::today('Asia/Jakarta')->toDateString();
 
         $query = Penjualan::with(['details.voucher.kategori', 'cabang', 'user'])
             ->where('tenant_id', $user->tenant_id)
             ->whereBetween('created_at', [
-                $startDate . ' 00:00:00',
-                $endDate . ' 23:59:59',
+                Carbon::parse($startDate, 'Asia/Jakarta')->startOfDay(),
+                Carbon::parse($endDate, 'Asia/Jakarta')->endOfDay(),
             ]);
 
-        if ($request->cabang_id) {
+        if ($request->filled('cabang_id')) {
             $query->where('cabang_id', $request->cabang_id);
         }
 
@@ -359,7 +388,7 @@ class PosController extends Controller
         $filename = 'laporan-pos-admin-' . $startDate . '-sd-' . $endDate . '.csv';
 
         $headers = [
-            'Content-Type' => 'text/csv',
+            'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
         ];
 
@@ -375,7 +404,7 @@ class PosController extends Controller
                     fputcsv($file, [
                         $no++,
                         $p->kode_transaksi ?? 'TRX-' . $p->id,
-                        $p->created_at->format('d/m/Y H:i'),
+                        optional($p->created_at)->format('d/m/Y H:i') ?? '-',
                         $d->voucher->nama_produk ?? '-',
                         $d->voucher->kategori->nama_kategori ?? '-',
                         $p->cabang->nama_cabang ?? '-',
@@ -395,9 +424,6 @@ class PosController extends Controller
         return response()->stream($callback, 200, $headers);
     }
 
-    /**
-     * Hapus transaksi POS (Admin)
-     */
     public function destroy($id)
     {
         $user = Auth::user();
@@ -409,12 +435,16 @@ class PosController extends Controller
         DB::beginTransaction();
 
         try {
-            foreach ($penjualan->details as $detail) {
-                $produk = ProdukKonter::where('voucher_id', $detail->voucher_id)
-                    ->where('cabang_id', $penjualan->cabang_id)
-                    ->lockForUpdate()
-                    ->first();
+            $voucherIds = $penjualan->details->pluck('voucher_id')->unique()->values();
+            $produksByVoucher = ProdukKonter::whereIn('voucher_id', $voucherIds)
+                ->where('cabang_id', $penjualan->cabang_id)
+                ->where('tenant_id', $penjualan->tenant_id)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('voucher_id');
 
+            foreach ($penjualan->details as $detail) {
+                $produk = $produksByVoucher->get($detail->voucher_id);
                 if ($produk) {
                     $produk->increment('stok', $detail->qty);
                 }
@@ -437,10 +467,10 @@ class PosController extends Controller
 
             return redirect()
                 ->back()
-                ->with('success', 'Transaksi berhasil dihapus, stok dikembalikan');
+                ->with('success', 'Transaksi berhasil dihapus, stok dikembalikan.');
         } catch (\Throwable $e) {
             DB::rollBack();
-            \Log::error('Gagal hapus POS', [
+            Log::error('Gagal hapus POS', [
                 'id' => $id,
                 'error' => $e->getMessage(),
             ]);
@@ -451,9 +481,6 @@ class PosController extends Controller
         }
     }
 
-    /**
-     * Edit transaksi POS (Admin)
-     */
     public function edit($id)
     {
         $user = Auth::user();
@@ -481,87 +508,160 @@ class PosController extends Controller
         ]);
     }
 
-    /**
-     * Update transaksi POS (Admin)
-     */
     public function update(Request $request, $id)
     {
-        // ✅ Bersihkan diskon dari titik/koma
         $request->merge([
-            'diskon' => (int) str_replace(['.', ','], '', $request->diskon),
+            'diskon' => $request->filled('diskon') ? (int) preg_replace('/\D/', '', (string) $request->diskon) : 0,
         ]);
 
         $request->validate([
             'items' => 'required|array|min:1',
-            'items.*.detail_id' => 'required|exists:penjualan_details,id',
-            'items.*.voucher_id' => 'required|exists:vouchers,id', // ✅ Validasi voucher_id
+            'items.*.detail_id' => 'required|integer|exists:penjualan_details,id',
+            'items.*.voucher_id' => 'required|integer|exists:vouchers,id',
             'items.*.qty' => 'required|integer|min:1',
             'diskon' => 'nullable|numeric|min:0',
         ]);
 
         $user = Auth::user();
+        $today = Carbon::today('Asia/Jakarta')->toDateString();
 
-        $penjualan = Penjualan::where('tenant_id', $user->tenant_id)
+        $penjualan = Penjualan::with('details')
+            ->where('tenant_id', $user->tenant_id)
             ->findOrFail($id);
 
         DB::beginTransaction();
 
         try {
-            $totalHarga = 0;
+            $hargaCustoms = $this->getHargaCustoms(
+                (int) $penjualan->tenant_id,
+                $penjualan->cabang_id ? (int) $penjualan->cabang_id : null,
+                $today
+            );
+
+            $existingDetailsById = $penjualan->details->keyBy('id');
 
             foreach ($request->items as $item) {
-                $detail = PenjualanDetail::findOrFail($item['detail_id']);
+                if (!$existingDetailsById->has((int) $item['detail_id'])) {
+                    throw new \Exception('Detail transaksi tidak valid.');
+                }
+            }
 
-                // ✅ Ambil harga dari voucher yang baru dipilih
-                $voucher = Voucher::findOrFail($item['voucher_id']);
-                $hargaSatuan = $voucher->harga_jual;
+            $allVoucherIds = $penjualan->details->pluck('voucher_id')
+                ->merge(collect($request->items)->pluck('voucher_id'))
+                ->unique()
+                ->values();
 
-                $subtotal = $hargaSatuan * $item['qty'];
+            $produksByVoucher = ProdukKonter::whereIn('voucher_id', $allVoucherIds)
+                ->where('cabang_id', $penjualan->cabang_id)
+                ->where('tenant_id', $penjualan->tenant_id)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('voucher_id');
+
+            $vouchersById = Voucher::whereIn('id', $allVoucherIds)
+                ->where(function ($q) use ($user) {
+                    $q->where('tenant_id', $user->tenant_id)->orWhereNull('tenant_id');
+                })
+                ->select(['id', 'harga_jual'])
+                ->get()
+                ->keyBy('id');
+
+            // Kembalikan stok lama sebelum menerapkan detail baru
+            foreach ($penjualan->details as $oldDetail) {
+                $oldProduk = $produksByVoucher->get($oldDetail->voucher_id);
+                if ($oldProduk) {
+                    $oldProduk->increment('stok', $oldDetail->qty);
+                }
+            }
+
+            $totalHarga = 0;
+            $totalDiskonItem = 0;
+
+            foreach ($request->items as $item) {
+                $detailId = (int) $item['detail_id'];
+                $newVoucherId = (int) $item['voucher_id'];
+                $newQty = (int) $item['qty'];
+
+                $detail = $existingDetailsById->get($detailId);
+                $newProduk = $produksByVoucher->get($newVoucherId);
+
+                if (!$newProduk || $newProduk->stok < $newQty) {
+                    throw new \Exception('Stok tidak cukup untuk produk yang dipilih.');
+                }
+
+                $voucher = $vouchersById->get($newVoucherId);
+                if (!$voucher) {
+                    throw new \Exception('Produk tidak ditemukan.');
+                }
+
+                $hargaSatuan = (float) ($hargaCustoms[$voucher->id] ?? $voucher->harga_jual);
+                $subtotal = $hargaSatuan * $newQty;
+                $diskonItem = min((float) ($detail->diskon ?? 0), $subtotal);
+                $totalDetail = $subtotal - $diskonItem;
+
                 $totalHarga += $subtotal;
+                $totalDiskonItem += $diskonItem;
 
                 $detail->update([
-                    'voucher_id' => $item['voucher_id'], // ✅ Update voucher_id
-                    'qty' => $item['qty'],
-                    'harga_satuan' => $hargaSatuan, // ✅ Update harga
+                    'voucher_id' => $newVoucherId,
+                    'qty' => $newQty,
+                    'harga_satuan' => $hargaSatuan,
                     'subtotal' => $subtotal,
+                    'diskon' => $diskonItem,
+                    'total_setelah_diskon' => $totalDetail,
+                ]);
+
+                $newProduk->decrement('stok', $newQty);
+
+                StokHistory::create([
+                    'tenant_id' => $penjualan->tenant_id,
+                    'cabang_id' => $penjualan->cabang_id,
+                    'voucher_id' => $newVoucherId,
+                    'jenis' => 'koreksi',
+                    'qty' => $newQty,
+                    'keterangan' => 'Edit transaksi #' . ($penjualan->kode_transaksi ?? 'TRX-' . $penjualan->id),
+                    'user_id' => $user->id,
                 ]);
             }
 
-            $diskon = $request->diskon ?? 0;
-            $totalSetelahDiskon = $totalHarga - $diskon;
+            $diskonTambahan = (float) ($request->diskon ?? 0);
+            $sisaSetelahDiskonItem = $totalHarga - $totalDiskonItem;
+
+            if ($diskonTambahan > $sisaSetelahDiskonItem) {
+                throw new \Exception('Diskon tidak boleh melebihi total harga.');
+            }
+
+            $totalSetelahDiskon = $sisaSetelahDiskonItem - $diskonTambahan;
 
             $penjualan->update([
                 'total_harga' => $totalHarga,
-                'diskon' => $diskon,
+                'diskon' => $totalDiskonItem + $diskonTambahan,
                 'total_setelah_diskon' => $totalSetelahDiskon,
+                'kembalian' => max(0, (float) $penjualan->bayar - $totalSetelahDiskon),
             ]);
 
             DB::commit();
 
-            return back()->with('success', 'Transaksi berhasil diperbarui');
-
-        } catch (\Exception $e) {
-            DB::rollback();
+            return back()->with('success', 'Transaksi berhasil diperbarui.');
+        } catch (\Throwable $e) {
+            DB::rollBack();
             return back()->with('error', $e->getMessage());
         }
     }
 
-    /**
-     * Export PDF laporan penjualan
-     */
     public function laporanPdf(Request $request)
     {
         $user = Auth::user();
 
-        $startDate = $request->start_date ?? now()->toDateString();
-        $endDate = $request->end_date ?? now()->toDateString();
+        $startDate = $request->start_date ?? Carbon::today('Asia/Jakarta')->toDateString();
+        $endDate = $request->end_date ?? Carbon::today('Asia/Jakarta')->toDateString();
 
         $penjualans = Penjualan::with(['details.voucher.kategori', 'user'])
             ->where('tenant_id', $user->tenant_id)
             ->where('cabang_id', $user->cabang_id)
             ->whereBetween('created_at', [
-                $startDate . ' 00:00:00',
-                $endDate . ' 23:59:59',
+                Carbon::parse($startDate, 'Asia/Jakarta')->startOfDay(),
+                Carbon::parse($endDate, 'Asia/Jakarta')->endOfDay(),
             ])
             ->orderBy('created_at', 'asc')
             ->get();
@@ -584,9 +684,6 @@ class PosController extends Controller
         return $pdf->download('laporan-pos-' . $startDate . '-sd-' . $endDate . '.pdf');
     }
 
-    /**
-     * Cetak struk
-     */
     public function struk($kode)
     {
         $user = Auth::user();
@@ -594,10 +691,9 @@ class PosController extends Controller
         $penjualan = Penjualan::with(['details.voucher', 'user', 'cabang', 'tenant'])
             ->where('tenant_id', $user->tenant_id)
             ->where('cabang_id', $user->cabang_id)
-            ->where('kode_transaksi', $kode) // ✅ Cari pakai kode
+            ->where('kode_transaksi', $kode)
             ->firstOrFail();
 
         return view('frontend.pos.struk', compact('penjualan'));
     }
-
 }

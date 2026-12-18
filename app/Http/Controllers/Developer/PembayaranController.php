@@ -4,46 +4,72 @@ namespace App\Http\Controllers\Developer;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pembayaran;
-use App\Models\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 
 class PembayaranController extends Controller
 {
-    public function index(Request $request)
+    /**
+     * Query dasar dengan filter yang digunakan bersama oleh index() dan exportPdf()
+     */
+    private function filteredQuery(Request $request)
     {
         $query = Pembayaran::with(['tenant', 'plan']);
 
-        // Filter status
-        if ($request->status && $request->status !== 'semua') {
-            $query->where('status', $request->status);
+        // Filter status (disinkronkan dengan variasi status Midtrans)
+        if ($request->filled('status') && $request->status !== 'semua') {
+            match ($request->status) {
+                'confirmed' => $query->whereIn('status', ['confirmed', 'settlement', 'capture', 'success']),
+                'failed' => $query->whereIn('status', ['failed', 'deny']),
+                'expired' => $query->whereIn('status', ['expired', 'expire']),
+                default => $query->where('status', $request->status),
+            };
         }
 
-        // ✅ Filter tanggal
-        if ($request->start_date && $request->end_date) {
+        // Filter rentang tanggal
+        if ($request->filled('start_date') && $request->filled('end_date')) {
             $query->whereBetween('created_at', [
                 $request->start_date . ' 00:00:00',
-                $request->end_date . ' 23:59:59'
+                $request->end_date . ' 23:59:59',
             ]);
-        } elseif ($request->start_date) {
+        } elseif ($request->filled('start_date')) {
             $query->whereDate('created_at', '>=', $request->start_date);
-        } elseif ($request->end_date) {
+        } elseif ($request->filled('end_date')) {
             $query->whereDate('created_at', '<=', $request->end_date);
         }
 
-        // Filter search
-        if ($request->search) {
-            $query->whereHas('tenant', function ($q) use ($request) {
-                $q->where('nama_toko', 'like', "%{$request->search}%")
-                    ->orWhere('nama_pemilik', 'like', "%{$request->search}%");
+        // Filter pencarian (Nama Toko, Pemilik, Order ID, Transaction ID)
+        if ($request->filled('search')) {
+            $search = trim($request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('order_id', 'like', "%{$search}%")
+                    ->orWhere('transaction_id', 'like', "%{$search}%")
+                    ->orWhereHas('tenant', function ($tenantQuery) use ($search) {
+                        $tenantQuery->where('nama_toko', 'like', "%{$search}%")
+                            ->orWhere('nama_pemilik', 'like', "%{$search}%");
+                    });
             });
         }
 
-        $pembayarans = $query->latest()->paginate(20);
+        return $query;
+    }
 
-        // Stats
+    public function index(Request $request)
+    {
+        $filtered = $this->filteredQuery($request);
+
+        // Total nominal lunas sesuai filter aktif
+        $filteredSuccessAmount = (clone $filtered)
+            ->whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])
+            ->sum('jumlah');
+
+        $pembayarans = $filtered->latest()->paginate(20);
+
+        // Statistik global
         $stats = [
             'total' => Pembayaran::count(),
+            'total_revenue' => Pembayaran::whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])->sum('jumlah'),
+            'filtered_revenue' => $filteredSuccessAmount,
             'success' => Pembayaran::whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])->count(),
             'pending' => Pembayaran::where('status', 'pending')->count(),
             'failed' => Pembayaran::whereIn('status', ['failed', 'expired', 'expire', 'deny'])->count(),
@@ -55,7 +81,6 @@ class PembayaranController extends Controller
 
     public function show($id)
     {
-        // ✅ Eager loading tenant dan plan
         $pembayaran = Pembayaran::with(['tenant', 'plan'])->findOrFail($id);
 
         return view('developer.pembayaran.show', compact('pembayaran'));
@@ -66,45 +91,18 @@ class PembayaranController extends Controller
      */
     public function exportPdf(Request $request)
     {
-        $query = Pembayaran::with(['tenant', 'plan']);
+        $pembayarans = $this->filteredQuery($request)->latest()->get();
 
-        // Filter status
-        if ($request->status && $request->status !== 'semua') {
-            $query->where('status', $request->status);
-        }
+        $totalJumlahSukses = $pembayarans
+            ->whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])
+            ->sum('jumlah');
 
-        // ✅ Filter tanggal
-        if ($request->start_date && $request->end_date) {
-            $query->whereBetween('created_at', [
-                $request->start_date . ' 00:00:00',
-                $request->end_date . ' 23:59:59'
-            ]);
-        } elseif ($request->start_date) {
-            $query->whereDate('created_at', '>=', $request->start_date);
-        } elseif ($request->end_date) {
-            $query->whereDate('created_at', '<=', $request->end_date);
-        }
-
-        // Filter search
-        if ($request->search) {
-            $query->whereHas('tenant', function ($q) use ($request) {
-                $q->where('nama_toko', 'like', "%{$request->search}%")
-                    ->orWhere('nama_pemilik', 'like', "%{$request->search}%");
-            });
-        }
-
-        $pembayarans = $query->latest()->get();
-
-        // Hitung total hanya untuk status sukses
-        $totalJumlahSukses = $pembayarans->whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])->sum('jumlah');
-
-        // Hitung total keseluruhan
         $totalJumlahSemua = $pembayarans->sum('jumlah');
 
-        // Hitung jumlah transaksi sukses
-        $totalTransaksiSukses = $pembayarans->whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])->count();
+        $totalTransaksiSukses = $pembayarans
+            ->whereIn('status', ['confirmed', 'settlement', 'capture', 'success'])
+            ->count();
 
-        // Generate PDF
         $pdf = Pdf::loadView('developer.pembayaran.export-pdf', compact(
             'pembayarans',
             'totalJumlahSukses',
@@ -112,10 +110,8 @@ class PembayaranController extends Controller
             'totalTransaksiSukses'
         ));
 
-        // Set paper size landscape A4
         $pdf->setPaper('A4', 'landscape');
 
-        // Download PDF
         return $pdf->download('riwayat-pembayaran-' . date('Y-m-d-His') . '.pdf');
     }
 }

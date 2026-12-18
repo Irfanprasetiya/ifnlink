@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Exports\LaporanSetoranExport;
 use App\Models\Bank;
+use App\Models\Penjualan;
 use App\Models\TransaksiBank;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -16,7 +18,7 @@ class LaporanBankController extends Controller
     public function index(Request $request)
     {
         $user = Auth::user();
-        $tanggal = $request->tanggal ?? now()->toDateString();
+        $tanggal = $this->normalizeTanggal($request->tanggal);
 
         $transaksis = $this->ambilTransaksiHariIni($user, $tanggal);
         ['transaksis' => $filteredTransaksis] = $this->hitungSaldoPerBaris($transaksis);
@@ -46,22 +48,33 @@ class LaporanBankController extends Controller
         return Excel::download(new LaporanSetoranExport($data), 'laporan-setoran-' . $data['tanggal'] . '.xlsx');
     }
 
+    private function normalizeTanggal(?string $tanggal): string
+    {
+        if (!$tanggal) {
+            return Carbon::today('Asia/Jakarta')->toDateString();
+        }
+
+        try {
+            return Carbon::parse($tanggal, 'Asia/Jakarta')->toDateString();
+        } catch (\Throwable $e) {
+            return Carbon::today('Asia/Jakarta')->toDateString();
+        }
+    }
+
     private function getLaporanData(Request $request)
     {
         $user = Auth::user();
-        $tanggal = $request->tanggal ?? now()->toDateString();
+        $tanggal = $this->normalizeTanggal($request->tanggal);
 
         $transaksis = $this->ambilTransaksiHariIni($user, $tanggal);
         $hasil = $this->hitungSaldoPerBaris($transaksis);
-
-        // ✅ Hitung metric cards dalam 1 loop — bukan 5 filter terpisah
-        $metrics = $this->hitungMetricCards($transaksis);
+        $metrics = $this->hitungMetricCards($transaksis, (int) $user->tenant_id);
+        $posData = $this->ambilDataPosHariIni($user, $tanggal);
 
         return [
             'transaksis' => $hasil['transaksis'],
             'tanggal' => $tanggal,
             'user' => $user,
-            // Metric cards
             'saldoAwalKas' => $metrics['saldoAwalKas'],
             'tambahanKas' => $metrics['tambahanKas'],
             'penguranganKas' => $metrics['penguranganKas'],
@@ -69,17 +82,43 @@ class LaporanBankController extends Controller
             'totalTarikTunai' => $metrics['totalTarikTunai'],
             'saldoAkhirKas' => $hasil['saldoPerBank']['kas'] ?? 0,
             'saldoBank' => $hasil['saldoPerBank'],
+            'posPenjualans' => $posData['posPenjualans'],
+            'totalPosNota' => $posData['totalPosNota'],
+            'totalPosItem' => $posData['totalPosItem'],
+            'totalPosDiskon' => $posData['totalPosDiskon'],
+            'totalPosPenjualan' => $posData['totalPosPenjualan'],
         ];
     }
 
-    /**
-     * ✅ Hitung semua metric cards dalam SATU loop
-     */
-    private function hitungMetricCards($transaksis): array
+    private function ambilDataPosHariIni($user, string $tanggal): array
     {
-        // ✅ Cache kas_id — jarang berubah
-        $kasId = Cache::remember('kas_bank_id', 3600, function () {
-            return Bank::where('nama_bank', 'Kas')->first()?->id;
+        $start = Carbon::parse($tanggal, 'Asia/Jakarta')->startOfDay();
+        $end = Carbon::parse($tanggal, 'Asia/Jakarta')->endOfDay();
+
+        $posPenjualans = Penjualan::with(['details.voucher.kategori'])
+            ->where('tenant_id', $user->tenant_id)
+            ->where('cabang_id', $user->cabang_id)
+            ->where('user_id', $user->id)
+            ->whereBetween('created_at', [$start, $end])
+            ->orderBy('created_at', 'asc')
+            ->get();
+
+        return [
+            'posPenjualans' => $posPenjualans,
+            'totalPosNota' => $posPenjualans->count(),
+            'totalPosItem' => $posPenjualans->sum(fn($p) => $p->details->sum('qty')),
+            'totalPosDiskon' => (float) $posPenjualans->sum('diskon'),
+            'totalPosPenjualan' => (float) $posPenjualans->sum('total_setelah_diskon'),
+        ];
+    }
+
+    private function hitungMetricCards($transaksis, int $tenantId): array
+    {
+        $kasId = Cache::remember("kas_bank_id_{$tenantId}", 3600, function () use ($tenantId) {
+            return Bank::where('tenant_id', $tenantId)
+                ->whereRaw('LOWER(TRIM(nama_bank)) = ?', ['kas'])
+                ->value('id')
+                ?? Bank::whereRaw('LOWER(TRIM(nama_bank)) = ?', ['kas'])->value('id');
         });
 
         $saldoAwalKas = 0;
@@ -89,10 +128,9 @@ class LaporanBankController extends Controller
         $totalTarikTunai = 0;
 
         foreach ($transaksis as $t) {
-            $jenis = strtolower($t->jenis_transaksi->nama_transaksi ?? '');
-            $isKas = $t->bank_id == $kasId;
+            $jenis = strtolower(trim($t->jenis_transaksi->nama_transaksi ?? ''));
+            $isKas = $kasId !== null && (int) $t->bank_id === (int) $kasId;
 
-            // Saldo awal kas
             if ($t->is_saldo_awal && $isKas) {
                 $saldoAwalKas += (float) $t->nominal;
                 continue;
@@ -102,7 +140,6 @@ class LaporanBankController extends Controller
                 continue;
             }
 
-            // Transaksi Kas
             if ($isKas) {
                 if ($jenis === 'penambahan kas') {
                     $tambahanKas += (float) $t->nominal;
@@ -112,8 +149,7 @@ class LaporanBankController extends Controller
                 continue;
             }
 
-            // Transaksi Bank (bukan Kas)
-            if (in_array($jenis, ['transfer', 'numpang transfer'])) {
+            if (in_array($jenis, ['transfer', 'numpang transfer'], true)) {
                 $totalTransfer += (float) $t->bayar;
             } elseif ($jenis === 'tarik tunai') {
                 $totalTarikTunai += (float) $t->bayar;
@@ -129,12 +165,12 @@ class LaporanBankController extends Controller
         ];
     }
 
-    /**
-     * ✅ Pakai whereBetween biar index kepakai
-     */
-    private function ambilTransaksiHariIni($user, $tanggal)
+    private function ambilTransaksiHariIni($user, string $tanggal)
     {
-        return TransaksiBank::with(['jenis_transaksi', 'bank'])
+        return TransaksiBank::with([
+            'jenis_transaksi:id,nama_transaksi',
+            'bank:id,nama_bank',
+        ])
             ->where('tenant_id', $user->tenant_id)
             ->where('cabang_id', $user->cabang_id)
             ->where('user_id', $user->id)
@@ -147,34 +183,19 @@ class LaporanBankController extends Controller
             ->get();
     }
 
-    /**
-     * Hitung saldo berjalan PER BARIS dari debit-kredit.
-     * Mengembalikan 2 hal terpisah:
-     * - 'transaksis' => daftar baris yang DITAMPILKAN (baris pasangan Kas disembunyikan)
-     * - 'saldoPerBank' => peta SALDO AKHIR SEBENARNYA tiap bank (termasuk Kas,
-     *   dihitung dari SEMUA baris, walau baris Kas tsb disembunyikan dari tampilan)
-     *
-     * ✅ OPTIMASI: 
-     * - Query SQL sudah di-sort, tidak perlu sortBy Carbon 2x
-     * - Sort kedua (untuk urutan tampilan) tetap dipertahankan
-     */
     private function hitungSaldoPerBaris($transaksis)
     {
         $saldoPerBank = [];
         $filteredTransaksis = collect();
         $runningKas = 0;
 
-        // ✅ Sort di awal: saldo_awal dulu, lalu waktu asc, lalu id asc
-        $sorted = $transaksis
-            ->sortBy(function ($trx) {
-                return sprintf(
-                    '%d-%s-%020d',
-                    $trx->is_saldo_awal ? 0 : 1,           // saldo awal dulu
-                    \Carbon\Carbon::parse($trx->waktu_transaksi)->format('Y-m-d H:i:s'),
-                    $trx->id
-                );
-            })
-            ->values();
+        $sorted = $transaksis->sortBy(function ($trx) {
+            $ts = $trx->waktu_transaksi instanceof \DateTimeInterface
+                ? $trx->waktu_transaksi->format('Y-m-d H:i:s')
+                : (string) $trx->waktu_transaksi;
+
+            return sprintf('%d-%s-%020d', $trx->is_saldo_awal ? 0 : 1, $ts, $trx->id);
+        })->values();
 
         foreach ($sorted as $trx) {
             $bankName = strtolower(trim($trx->bank->nama_bank ?? 'unknown'));
@@ -182,8 +203,9 @@ class LaporanBankController extends Controller
             $nominal = (float) ($trx->nominal ?? 0);
             $bayar = (float) ($trx->bayar ?? 0);
 
-            // Skip pasangan Kas (Transfer / Tarik Tunai / Numpang)
-            if ($bankName === 'kas' && in_array($jenis, ['transfer', 'numpang transfer', 'tarik tunai'])) {
+            $isKas = $bankName === 'kas';
+
+            if ($isKas && in_array($jenis, ['transfer', 'numpang transfer', 'tarik tunai'], true)) {
                 continue;
             }
 
@@ -191,11 +213,10 @@ class LaporanBankController extends Controller
                 $saldoPerBank[$bankName] = 0;
             }
 
-            // ===== SALDO BANK =====
             if ($trx->is_saldo_awal) {
                 $saldoPerBank[$bankName] = $nominal;
             } else {
-                if ($bankName === 'kas') {
+                if ($isKas) {
                     if ($jenis === 'penambahan kas') {
                         $saldoPerBank[$bankName] += $nominal;
                     } elseif ($jenis === 'pengurangan kas') {
@@ -204,10 +225,8 @@ class LaporanBankController extends Controller
                 } else {
                     if ($jenis === 'tarik tunai') {
                         $saldoPerBank[$bankName] += $nominal;
-                    } elseif (in_array($jenis, ['transfer', 'numpang transfer'])) {
-                        if ($jenis !== 'numpang transfer') {
-                            $saldoPerBank[$bankName] -= $nominal;
-                        }
+                    } elseif ($jenis === 'transfer') {
+                        $saldoPerBank[$bankName] -= $nominal;
                     } elseif ($jenis === 'penambahan saldo') {
                         $saldoPerBank[$bankName] += $nominal;
                     } elseif ($jenis === 'pengurangan saldo') {
@@ -216,11 +235,10 @@ class LaporanBankController extends Controller
                 }
             }
 
-            // ===== SALDO KAS =====
-            if ($trx->is_saldo_awal && $bankName === 'kas') {
+            if ($trx->is_saldo_awal && $isKas) {
                 $runningKas = $nominal;
             } elseif (!$trx->is_saldo_awal) {
-                if ($bankName === 'kas') {
+                if ($isKas) {
                     if ($jenis === 'penambahan kas') {
                         $runningKas += $nominal;
                     } elseif ($jenis === 'pengurangan kas') {
@@ -229,7 +247,7 @@ class LaporanBankController extends Controller
                 } else {
                     if ($jenis === 'tarik tunai') {
                         $runningKas -= $bayar;
-                    } elseif (in_array($jenis, ['transfer', 'numpang transfer'])) {
+                    } elseif (in_array($jenis, ['transfer', 'numpang transfer'], true)) {
                         $runningKas += $bayar;
                     }
                 }
@@ -237,13 +255,10 @@ class LaporanBankController extends Controller
 
             $trx->saldo_akhir = $saldoPerBank[$bankName];
             $trx->saldo_kas = $runningKas;
+            $trx->is_kas_row = $isKas;
 
             $filteredTransaksis->push($trx);
         }
-
-        // ✅ Sort kedua untuk URUTAN TAMPILAN — SAMA seperti sort pertama (ascending)
-        // Tidak perlu sort ulang karena sudah urut dari loop di atas
-        $filteredTransaksis = $filteredTransaksis->values();
 
         return [
             'transaksis' => $filteredTransaksis,

@@ -3,13 +3,14 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\User;
 use App\Models\Tenant;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 class PasswordResetLinkController extends Controller
 {
@@ -20,50 +21,39 @@ class PasswordResetLinkController extends Controller
 
     public function store(Request $request)
     {
-        Log::info('=== PasswordResetLinkController@store CALLED ===');
-        Log::info('Request data:', $request->all());
-
         $request->validate([
-            'login' => 'required|string',
+            'login' => 'required|string|max:150',
         ]);
 
-        $login = trim($request->input('login'));
-        Log::info('Login input: ' . $login);
+        $login = Str::lower(trim($request->input('login')));
 
-        // Cari user berdasarkan username
-        $user = User::where('username', $login)->first();
-        Log::info('User found by username: ' . ($user ? 'YES - ' . $user->username : 'NO'));
+        // 1. Cari user berdasarkan username (case-insensitive)
+        $user = User::whereRaw('LOWER(username) = ?', [$login])->first();
 
-        // Jika tidak ketemu, coba cari lewat email tenant
+        // 2. Jika tidak ketemu, cari lewat email tenant
         if (!$user) {
-            $tenant = Tenant::where('email', $login)->first();
-            Log::info('Tenant found by email: ' . ($tenant ? 'YES - ' . $tenant->email : 'NO'));
+            $tenant = Tenant::whereRaw('LOWER(email) = ?', [$login])->first();
 
             if ($tenant) {
-                // ✅ Cari user owner dari tenant ini
                 $user = User::where('tenant_id', $tenant->id_tenant)
-                    ->where('role', 'owner')
-                    ->first();
-
-                // Jika tidak ada owner, ambil user pertama dari tenant
-                if (!$user) {
-                    $user = User::where('tenant_id', $tenant->id_tenant)->first();
-                }
-
-                Log::info('User found by tenant: ' . ($user ? 'YES - ' . $user->username : 'NO'));
+                    ->where('role', 'super_admin')
+                    ->first()
+                    ?? User::where('tenant_id', $tenant->id_tenant)->first();
             }
         }
 
+        // Di local tetap beri feedback jelas; di production pakai pesan seragam
         if (!$user) {
-            Log::warning('User NOT FOUND for: ' . $login);
-            return back()->with('error', 'Username atau email tidak terdaftar.');
+            if (app()->environment('local')) {
+                return back()->with('error', 'Username atau email tidak terdaftar.');
+            }
+
+            return back()->with('status', 'Jika akun terdaftar, link reset password telah dikirim ke email pemilik toko.');
         }
 
-        // Generate token
+        // Generate & simpan token ter-hash
         $token = Str::random(64);
-        Log::info('Token generated: ' . $token);
 
-        // Simpan token
         DB::table('password_reset_tokens')->updateOrInsert(
             ['email' => $user->username],
             [
@@ -71,16 +61,11 @@ class PasswordResetLinkController extends Controller
                 'created_at' => now(),
             ]
         );
-        Log::info('Token saved to database');
 
-        // ✅ Buat link dengan username
         $resetLink = url('/reset-password/' . $token . '?username=' . urlencode($user->username));
-        Log::info('Reset link: ' . $resetLink);
 
-        // Development mode: tampilkan link
+        // Mode Local: tampilkan link langsung untuk testing
         if (app()->environment('local')) {
-            Log::info('Local environment - showing link');
-
             return back()->with([
                 'status' => 'Link reset berhasil dibuat!',
                 'reset_link' => $resetLink,
@@ -88,25 +73,36 @@ class PasswordResetLinkController extends Controller
             ]);
         }
 
-        // Production: kirim email
-        $tenant = Tenant::where('id_tenant', $user->tenant_id)->first();
+        // Mode Production: kirim email ke email tenant
+        $tenant = $user->tenant ?? Tenant::where('id_tenant', $user->tenant_id)->first();
         $email = $tenant->email ?? null;
-        Log::info('Tenant found: ' . ($tenant ? 'YES - ' . $tenant->nama_toko : 'NO'));
-        Log::info('Tenant email: ' . ($email ?? 'null'));
 
-        if ($email) {
-            try {
-                \Mail::raw('Reset password link: ' . $resetLink, function ($message) use ($email) {
-                    $message->to($email)->subject('Reset Password - Omzetly.id');
-                });
-                Log::info('Email sent to: ' . $email);
-                return back()->with('status', 'Link reset password telah dikirim ke email.');
-            } catch (\Exception $e) {
-                Log::error('Email error: ' . $e->getMessage());
-                return back()->with('error', 'Gagal mengirim email.');
-            }
+        if (!$email) {
+            Log::warning('Password reset gagal: tenant tidak memiliki email', [
+                'user_id' => $user->id,
+                'tenant_id' => $user->tenant_id,
+            ]);
+            return back()->with('error', 'Email pemilik toko belum diatur. Hubungi admin untuk reset manual.');
         }
 
-        return back()->with('error', 'Email tenant tidak ditemukan.');
+        try {
+            $body = "Halo {$user->name},\n\n"
+                . "Kami menerima permintaan reset password untuk akun Omzetly.id (Username: {$user->username}).\n"
+                . "Klik tautan berikut untuk membuat password baru (berlaku 60 menit):\n\n"
+                . "{$resetLink}\n\n"
+                . "Jika Anda tidak merasa meminta reset password, abaikan email ini.";
+
+            Mail::raw($body, function ($message) use ($email) {
+                $message->to($email)->subject('Reset Password - Omzetly.id');
+            });
+
+            return back()->with('status', 'Jika akun terdaftar, link reset password telah dikirim ke email pemilik toko.');
+        } catch (\Throwable $e) {
+            Log::error('Gagal mengirim email reset password', [
+                'user_id' => $user->id,
+                'error' => $e->getMessage(),
+            ]);
+            return back()->with('error', 'Gagal mengirim email reset password. Coba lagi beberapa saat.');
+        }
     }
 }

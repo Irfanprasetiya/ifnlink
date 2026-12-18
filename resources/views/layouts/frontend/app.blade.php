@@ -3,17 +3,23 @@
 
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light only">
     <title>Omzetly.id — Manajemen Transaksi Agen Digital</title>
     <meta name="description"
         content="Platform cloud untuk owner agen digital: catat transaksi, hitung laba otomatis, dan pantau performa cabang dari mana saja.">
     <meta name="google-site-verification" content="BEdzi2zW-7tUjaCJNDfToBYMbPc2lxiUWRskPdnmXQc" />
     <meta name="csrf-token" content="{{ csrf_token() }}">
 
-    {{-- Alpine.js - WAJIB untuk dropdown --}}
-    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+    {{-- Preconnect CDN agar handshake lebih cepat --}}
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 
-    {{-- Tailwind CDN --}}
+    {{-- Alpine.js versi terkunci --}}
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js" defer></script>
+
+    {{-- Tailwind CSS --}}
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = {
@@ -27,23 +33,45 @@
         }
     </script>
 
-    {{-- Flowbite --}}
+    {{-- Flowbite CSS & JS --}}
     <link href="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.js" defer></script>
 
-    {{-- Font --}}
+    {{-- Font Poppins --}}
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-    {{-- Icon --}}
+    {{-- Icon Material Symbols --}}
     <link rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
+        media="print" onload="this.media='all'" />
 
     {{-- Favicon --}}
     <link rel="icon" href="{{ asset('assets/images/logo/omzetly.png') }}" type="image/png">
-    <link rel="manifest" href="{{ asset('assets/images/omzetly.png') }}" />
+
     <style>
+        :root {
+            color-scheme: light only;
+        }
+
+        html,
+        body {
+            min-height: 100dvh;
+            margin: 0;
+            padding: 0;
+        }
+
         body {
             font-family: 'Poppins', ui-sans-serif, system-ui, sans-serif;
             -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Helper responsif untuk bottom navigation di Android & iOS */
+        .pb-safe {
+            padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+        }
+
+        .main-bottom-space {
+            padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
         }
 
         input[type=number]::-webkit-inner-spin-button,
@@ -62,12 +90,12 @@
     </style>
 </head>
 
-<body class="bg-slate-50 min-h-screen text-slate-800 antialiased">
+<body class="bg-slate-50 min-h-dvh flex flex-col text-slate-800 antialiased">
 
     @include('layouts.frontend.navbar')
 
     <main
-        class="flex flex-col min-h-screen w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8
+        class="flex-1 flex flex-col w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 main-bottom-space
         {{ Request::routeIs('main') || Request::is('laporan-bank/rekap') ? 'mt-3' : 'mt-20 sm:mt-24' }}">
 
         @if (Request::routeIs('main'))
@@ -79,8 +107,6 @@
     </main>
 
     @include('layouts.frontend.footer')
-
-    <script src="https://cdn.jsdelivr.net/npm/flowbite@3.1.2/dist/flowbite.min.js"></script>
 
 </body>
 

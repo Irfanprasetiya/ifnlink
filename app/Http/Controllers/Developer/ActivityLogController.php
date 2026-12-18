@@ -11,26 +11,40 @@ class ActivityLogController extends Controller
     public function index(Request $request)
     {
         $logs = ActivityLog::with('user')
-            ->when($request->aksi, function ($q) use ($request) {
+            ->when($request->filled('aksi'), function ($q) use ($request) {
                 $q->where('aksi', $request->aksi);
             })
-            ->when($request->modul, function ($q) use ($request) {
+            ->when($request->filled('modul'), function ($q) use ($request) {
                 $q->where('modul', $request->modul);
             })
-            ->when($request->search, function ($q) use ($request) {
-                $q->where('deskripsi', 'like', "%{$request->search}%");
+            ->when($request->filled('search'), function ($q) use ($request) {
+                $search = trim($request->search);
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('deskripsi', 'like', "%{$search}%")
+                        ->orWhere('ip_address', 'like', "%{$search}%")
+                        ->orWhereHas('user', function ($userQuery) use ($search) {
+                            $userQuery->where('name', 'like', "%{$search}%");
+                        });
+                });
             })
-            ->when($request->date_from, function ($q) use ($request) {
+            ->when($request->filled('date_from'), function ($q) use ($request) {
                 $q->whereDate('created_at', '>=', $request->date_from);
             })
-            ->when($request->date_to, function ($q) use ($request) {
+            ->when($request->filled('date_to'), function ($q) use ($request) {
                 $q->whereDate('created_at', '<=', $request->date_to);
             })
             ->orderBy('created_at', 'desc')
             ->paginate(20);
 
-        $aksis = ActivityLog::distinct()->pluck('aksi');
-        $moduls = ActivityLog::distinct()->pluck('modul');
+        $aksis = ActivityLog::whereNotNull('aksi')
+            ->distinct()
+            ->orderBy('aksi')
+            ->pluck('aksi');
+
+        $moduls = ActivityLog::whereNotNull('modul')
+            ->distinct()
+            ->orderBy('modul')
+            ->pluck('modul');
 
         return view('developer.log.index', compact('logs', 'aksis', 'moduls'));
     }
@@ -39,8 +53,8 @@ class ActivityLogController extends Controller
     {
         ActivityLog::truncate();
 
-        ActivityLog::log('clear_log', 'system', 'Log dibersihkan');
+        ActivityLog::log('clear_log', 'system', 'Semua log aktivitas dibersihkan');
 
-        return back()->with('success', 'Log berhasil dibersihkan!');
+        return back()->with('success', 'Seluruh log aktivitas berhasil dibersihkan.');
     }
 }

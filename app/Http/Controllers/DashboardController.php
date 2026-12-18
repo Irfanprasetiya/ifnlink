@@ -21,8 +21,8 @@ class DashboardController extends Controller
         $user = Auth::user();
         $tenant = $user->tenant;
 
-        if ($tenant && $tenant->status_langganan === 'pending') {
-            return view('dashboard.pending', compact('tenant'));
+        if ($tenant && $tenant->isLocked()) {
+            return redirect()->route('dashboard.pending');
         }
 
         $tenantId = $user->tenant_id;

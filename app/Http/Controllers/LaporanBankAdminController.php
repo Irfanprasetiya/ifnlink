@@ -2,20 +2,30 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\LaporanBankAdminExport;
 use App\Models\Bank;
+use App\Models\Cabang;
 use App\Models\JenisTransaksi;
 use App\Models\TransaksiBank;
-use App\Models\Cabang;
 use App\Models\User;
-use Illuminate\Http\Request;
-use Carbon\Carbon;
-use Illuminate\Support\Facades\Auth;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Maatwebsite\Excel\Facades\Excel;
-use App\Exports\LaporanBankAdminExport;
 
 class LaporanBankAdminController extends Controller
 {
+    private function getKasId($tenantId)
+    {
+        return Bank::whereRaw('LOWER(TRIM(nama_bank)) = ?', ['kas'])
+            ->where(function ($q) use ($tenantId) {
+                $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+            })
+            ->first()?->id;
+    }
+
     public function index(Request $request)
     {
         $tenantId = Auth::user()->tenant_id;
@@ -54,8 +64,19 @@ class LaporanBankAdminController extends Controller
             ])->with('warning', 'Silakan pilih Cabang dan User terlebih dahulu.');
         }
 
+        // Pastikan user & cabang yang difilter benar-benar milik tenant aktif
+        $validUser = User::where('tenant_id', $tenantId)->where('id', $user_id)->exists();
+        $validCabang = Cabang::where(function ($q) use ($tenantId) {
+            $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->where('id', $cabang_id)->exists();
+
+        if (!$validUser || !$validCabang) {
+            return redirect()->route('laporan-bank.admin.index')
+                ->with('error', 'Data cabang atau user tidak valid.');
+        }
+
         $transaksis = $this->ambilTransaksiHariIni($tenantId, $user_id, $tanggal);
-        ['transaksis' => $filteredTransaksis, 'saldoPerBank' => $saldoPerBank] = $this->hitungSaldoPerBaris($transaksis);
+        ['transaksis' => $filteredTransaksis, 'saldoPerBank' => $saldoPerBank] = $this->hitungSaldoPerBaris($transaksis, $tenantId);
 
         return view('laporan_bank.index', [
             'transaksis' => $filteredTransaksis,
@@ -75,7 +96,7 @@ class LaporanBankAdminController extends Controller
         $tenantId = Auth::user()->tenant_id;
 
         $users = User::where('cabang_id', $cabangId)
-            ->where('tenant_id', $tenantId) // ✅ Filter tenant
+            ->where('tenant_id', $tenantId)
             ->orderBy('name', 'asc')
             ->get(['id', 'name']);
 
@@ -84,21 +105,37 @@ class LaporanBankAdminController extends Controller
 
     public function update(Request $request, $id)
     {
-        $request->validate([
-            'jenis_transaksi_id' => 'required',
-            'bank_id' => 'required',
-            'nominal' => 'required|numeric',
+        $tenantId = Auth::user()->tenant_id;
+
+        // Bersihkan format ribuan sebelum validasi
+        $request->merge([
+            'nominal' => $request->filled('nominal') ? preg_replace('/\D/', '', (string) $request->nominal) : null,
+            'bayar' => $request->filled('bayar') ? preg_replace('/\D/', '', (string) $request->bayar) : 0,
         ]);
 
-        $trx = TransaksiBank::findOrFail($id);
-        $kasId = Bank::where('nama_bank', 'Kas')->first()?->id;
+        $request->validate([
+            'jenis_transaksi_id' => 'required|integer|exists:jenis_transaksis,id',
+            'bank_id' => 'required|integer',
+            'nominal' => 'required|numeric|min:0',
+            'bayar' => 'nullable|numeric|min:0',
+            'keterangan' => 'nullable|string|max:255',
+        ]);
 
-        $jenisBaru = strtolower(JenisTransaksi::find($request->jenis_transaksi_id)->nama_transaksi ?? '');
+        // Kunci transaksi & bank tujuan harus milik tenant aktif (anti-IDOR)
+        $trx = TransaksiBank::where('tenant_id', $tenantId)->findOrFail($id);
+
+        $bankBaru = Bank::where(function ($q) use ($tenantId) {
+            $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->findOrFail($request->bank_id);
+
+        $jenisModel = JenisTransaksi::findOrFail($request->jenis_transaksi_id);
+        $kasId = $this->getKasId($tenantId);
+
+        $jenisBaru = strtolower(trim($jenisModel->nama_transaksi ?? ''));
         $nominalBaru = (float) $request->nominal;
         $bayarBaru = (float) ($request->bayar ?? 0);
-        $bankBaruId = (int) $request->bank_id;
+        $bankBaruId = (int) $bankBaru->id;
 
-        // Pertahankan waktu asli (supaya urutan tidak pindah)
         $waktuAsli = $trx->waktu_transaksi;
         $waktuBaru = $waktuAsli;
 
@@ -109,157 +146,152 @@ class LaporanBankAdminController extends Controller
             }
         }
 
-        // =============================================
-        // HAPUS pasangan Kas lama — SPESIFIK
-        // (jenis + bayar/nominal + waktu dekat)
-        // supaya tidak nyasar ke transaksi lain di menit sama
-        // =============================================
-        if ($kasId && $trx->bank_id != $kasId) {
-            TransaksiBank::where('bank_id', $kasId)
-                ->where('id', '!=', $trx->id)
-                ->where('user_id', $trx->user_id)
-                ->where('tenant_id', $trx->tenant_id)
-                ->where('jenis_transaksi_id', $trx->jenis_transaksi_id)
-                ->where(function ($q) use ($trx) {
-                    $q->where('bayar', $trx->bayar)
-                        ->orWhere('nominal', $trx->nominal);
-                })
-                ->whereBetween('waktu_transaksi', [
-                    Carbon::parse($waktuAsli)->subSeconds(10),
-                    Carbon::parse($waktuAsli)->addSeconds(10),
-                ])
-                ->delete();
-        }
+        DB::transaction(function () use ($trx, $kasId, $tenantId, $waktuAsli, $waktuBaru, $jenisBaru, $nominalBaru, $bayarBaru, $bankBaruId, $request) {
+            // Hapus pasangan Kas lama milik tenant yang sama
+            if ($kasId && $trx->bank_id != $kasId) {
+                TransaksiBank::where('bank_id', $kasId)
+                    ->where('id', '!=', $trx->id)
+                    ->where('user_id', $trx->user_id)
+                    ->where('tenant_id', $tenantId)
+                    ->where('jenis_transaksi_id', $trx->jenis_transaksi_id)
+                    ->where(function ($q) use ($trx) {
+                        $q->where('bayar', $trx->bayar)
+                            ->orWhere('nominal', $trx->nominal);
+                    })
+                    ->whereBetween('waktu_transaksi', [
+                        Carbon::parse($waktuAsli)->subSeconds(10),
+                        Carbon::parse($waktuAsli)->addSeconds(10),
+                    ])
+                    ->delete();
+            }
 
-        // =============================================
-        // Tentukan debit / kredit + perlu pasangan?
-        // =============================================
-        $debit = $kredit = $kasDebit = $kasKredit = 0;
-        $buatPasanganKas = false;
+            $debit = $kredit = $kasDebit = $kasKredit = 0;
+            $buatPasanganKas = false;
 
-        switch ($jenisBaru) {
-            case 'transfer':
-                $kredit = $nominalBaru;
-                $kasDebit = $bayarBaru;
-                $buatPasanganKas = true;
-                break;
+            switch ($jenisBaru) {
+                case 'transfer':
+                    $kredit = $nominalBaru;
+                    $kasDebit = $bayarBaru;
+                    $buatPasanganKas = true;
+                    break;
 
-            case 'tarik tunai':
-                $debit = $nominalBaru;
-                $kasKredit = $bayarBaru;
-                $buatPasanganKas = true;
-                break;
+                case 'tarik tunai':
+                    $debit = $nominalBaru;
+                    $kasKredit = $bayarBaru;
+                    $buatPasanganKas = true;
+                    break;
 
-            case 'numpang transfer':
-                $kasDebit = $bayarBaru;
-                $buatPasanganKas = true;
-                break;
+                case 'numpang transfer':
+                    $kasDebit = $bayarBaru;
+                    $buatPasanganKas = true;
+                    break;
 
-            case 'penambahan saldo':
-                $debit = $nominalBaru;
-                $kasDebit = $nominalBaru;
-                $buatPasanganKas = true;
-                break;
+                case 'penambahan saldo':
+                    $debit = $nominalBaru;
+                    $buatPasanganKas = false;
+                    break;
 
-            case 'pengurangan saldo':
-                $kredit = $nominalBaru;
-                $kasKredit = $nominalBaru;
-                $buatPasanganKas = false;
-                break;
+                case 'pengurangan saldo':
+                    $kredit = $nominalBaru;
+                    $buatPasanganKas = false;
+                    break;
 
-            case 'penambahan kas':
-                $debit = $nominalBaru;
-                $buatPasanganKas = false;
-                break;
+                case 'penambahan kas':
+                    $debit = $nominalBaru;
+                    $buatPasanganKas = false;
+                    break;
 
-            case 'pengurangan kas':
-                $kredit = $nominalBaru;
-                $buatPasanganKas = false;
-                break;
+                case 'pengurangan kas':
+                    $kredit = $nominalBaru;
+                    $buatPasanganKas = false;
+                    break;
 
-            default:
-                $debit = $nominalBaru;
-                $buatPasanganKas = false;
-                break;
-        }
+                default:
+                    $debit = $nominalBaru;
+                    $buatPasanganKas = false;
+                    break;
+            }
 
-        // Update transaksi utama
-        $trx->update([
-            'bank_id' => $bankBaruId,
-            'jenis_transaksi_id' => $request->jenis_transaksi_id,
-            'nominal' => $nominalBaru,
-            'bayar' => $bayarBaru,
-            'debit' => $debit,
-            'kredit' => $kredit,
-            'keterangan' => $request->keterangan,
-            'waktu_transaksi' => $waktuBaru,
-        ]);
-
-        // Buat pasangan Kas baru (hanya jika perlu)
-        if (
-            $kasId &&
-            $buatPasanganKas &&
-            !$trx->is_saldo_awal &&
-            $bankBaruId != $kasId
-        ) {
-            TransaksiBank::create([
-                'tenant_id' => $trx->tenant_id,
-                'user_id' => $trx->user_id,
-                'cabang_id' => $trx->cabang_id,
-                'bank_id' => $kasId,
+            $trx->update([
+                'bank_id' => $bankBaruId,
                 'jenis_transaksi_id' => $request->jenis_transaksi_id,
                 'nominal' => $nominalBaru,
                 'bayar' => $bayarBaru,
-                'debit' => $kasDebit,
-                'kredit' => $kasKredit,
+                'debit' => $debit,
+                'kredit' => $kredit,
                 'keterangan' => $request->keterangan,
                 'waktu_transaksi' => $waktuBaru,
-                'is_saldo_awal' => 0,
             ]);
-        }
+
+            if (
+                $kasId &&
+                $buatPasanganKas &&
+                !$trx->is_saldo_awal &&
+                $bankBaruId != $kasId
+            ) {
+                TransaksiBank::create([
+                    'tenant_id' => $tenantId,
+                    'user_id' => $trx->user_id,
+                    'cabang_id' => $trx->cabang_id,
+                    'bank_id' => $kasId,
+                    'jenis_transaksi_id' => $request->jenis_transaksi_id,
+                    'nominal' => $nominalBaru,
+                    'bayar' => $bayarBaru,
+                    'debit' => $kasDebit,
+                    'kredit' => $kasKredit,
+                    'keterangan' => $request->keterangan,
+                    'waktu_transaksi' => $waktuBaru,
+                    'is_saldo_awal' => 0,
+                ]);
+            }
+        });
 
         return back()->with('success', 'Update berhasil ✅ Urutan tidak berubah.');
     }
 
     public function destroy($id)
     {
-        $trx = TransaksiBank::findOrFail($id);
-        $kasId = Bank::where('nama_bank', 'Kas')->first()?->id;
+        $tenantId = Auth::user()->tenant_id;
+
+        // Kunci transaksi wajib milik tenant aktif (anti-IDOR)
+        $trx = TransaksiBank::where('tenant_id', $tenantId)->findOrFail($id);
+        $kasId = $this->getKasId($tenantId);
         $waktu = Carbon::parse($trx->waktu_transaksi);
 
-        // Hapus pasangan Kas — SPESIFIK
-        if ($kasId && $trx->bank_id != $kasId) {
-            TransaksiBank::where('bank_id', $kasId)
-                ->where('id', '!=', $id)
-                ->where('user_id', $trx->user_id)
-                ->where('tenant_id', $trx->tenant_id)
-                ->where('jenis_transaksi_id', $trx->jenis_transaksi_id)
-                ->where(function ($q) use ($trx) {
-                    $q->where('bayar', $trx->bayar)
-                        ->orWhere('nominal', $trx->nominal);
-                })
-                ->whereBetween('waktu_transaksi', [
-                    $waktu->copy()->subSeconds(10),
-                    $waktu->copy()->addSeconds(10),
-                ])
-                ->delete();
-        }
+        DB::transaction(function () use ($trx, $kasId, $tenantId, $waktu) {
+            if ($kasId && $trx->bank_id != $kasId) {
+                TransaksiBank::where('bank_id', $kasId)
+                    ->where('id', '!=', $trx->id)
+                    ->where('user_id', $trx->user_id)
+                    ->where('tenant_id', $tenantId)
+                    ->where('jenis_transaksi_id', $trx->jenis_transaksi_id)
+                    ->where(function ($q) use ($trx) {
+                        $q->where('bayar', $trx->bayar)
+                            ->orWhere('nominal', $trx->nominal);
+                    })
+                    ->whereBetween('waktu_transaksi', [
+                        $waktu->copy()->subSeconds(10),
+                        $waktu->copy()->addSeconds(10),
+                    ])
+                    ->delete();
+            }
 
-        $trx->delete();
+            $trx->delete();
+        });
 
         return redirect()->back()->with('success', 'Transaksi berhasil dihapus.');
     }
 
     public function rekap(Request $request)
     {
-        $request->validate(['cabang_id' => 'required', 'user_id' => 'required']);
+        $request->validate(['cabang_id' => 'required|integer', 'user_id' => 'required|integer']);
         $data = $this->getRekapData($request);
         return view('laporan_bank.rekap', $data);
     }
 
     public function exportRekapPdf(Request $request)
     {
-        $request->validate(['cabang_id' => 'required', 'user_id' => 'required']);
+        $request->validate(['cabang_id' => 'required|integer', 'user_id' => 'required|integer']);
         $data = $this->getRekapData($request);
         $pdf = Pdf::loadView('laporan_bank.rekap_pdf', $data)->setPaper('a4', 'portrait');
         return $pdf->download('laporan-bank-' . $data['tanggal'] . '.pdf');
@@ -267,7 +299,7 @@ class LaporanBankAdminController extends Controller
 
     public function exportRekapExcel(Request $request)
     {
-        $request->validate(['cabang_id' => 'required', 'user_id' => 'required']);
+        $request->validate(['cabang_id' => 'required|integer', 'user_id' => 'required|integer']);
         $data = $this->getRekapData($request);
         return Excel::download(new LaporanBankAdminExport($data), 'laporan-bank-' . $data['tanggal'] . '.xlsx');
     }
@@ -277,24 +309,28 @@ class LaporanBankAdminController extends Controller
         return TransaksiBank::with(['jenis_transaksi', 'bank', 'user.cabang'])
             ->where('tenant_id', $tenantId)
             ->where('user_id', $userId)
-            ->whereDate('waktu_transaksi', $tanggal)
+            ->whereBetween('waktu_transaksi', [
+                $tanggal . ' 00:00:00',
+                $tanggal . ' 23:59:59',
+            ])
             ->orderBy('waktu_transaksi', 'asc')
             ->orderBy('id', 'asc')
             ->get();
     }
 
-    private function hitungSaldoPerBaris($transaksis)
+    private function hitungSaldoPerBaris($transaksis, $tenantId = null)
     {
+        $tenantId = $tenantId ?? Auth::user()->tenant_id;
         $saldoPerBank = [];
         $filteredTransaksis = collect();
         $runningKas = 0;
-        $kasId = Bank::where('nama_bank', 'Kas')->first()?->id;
+        $kasId = $this->getKasId($tenantId);
 
         $sorted = $transaksis
             ->sortBy(function ($trx) {
                 return sprintf(
                     '%s-%020d',
-                    \Carbon\Carbon::parse($trx->waktu_transaksi)->format('Y-m-d H:i:s'),
+                    Carbon::parse($trx->waktu_transaksi)->format('Y-m-d H:i:s'),
                     $trx->id
                 );
             })
@@ -334,15 +370,14 @@ class LaporanBankAdminController extends Controller
                             $saldoPerBank[$bankName] -= $nominal;
                         }
                     } elseif ($jenis === 'penambahan saldo') {
-                        $saldoPerBank[$bankName] += $nominal; // hanya bank
+                        $saldoPerBank[$bankName] += $nominal;
                     } elseif ($jenis === 'pengurangan saldo') {
-                        $saldoPerBank[$bankName] -= $nominal; // hanya bank
+                        $saldoPerBank[$bankName] -= $nominal;
                     }
                 }
             }
 
             // ===== SALDO KAS =====
-            // Penambahan/Pengurangan Saldo TIDAK mempengaruhi Kas
             if ($trx->is_saldo_awal && $bankName === 'kas') {
                 $runningKas = $nominal;
             } elseif (!$trx->is_saldo_awal) {
@@ -353,13 +388,11 @@ class LaporanBankAdminController extends Controller
                         $runningKas -= $nominal;
                     }
                 } else {
-                    // Hanya transaksi operasional yang mempengaruhi Kas
                     if ($jenis === 'tarik tunai') {
                         $runningKas -= $bayar;
                     } elseif (in_array($jenis, ['transfer', 'numpang transfer'])) {
                         $runningKas += $bayar;
                     }
-                    // penambahan saldo / pengurangan saldo → tidak ubah Kas
                 }
             }
 
@@ -387,7 +420,7 @@ class LaporanBankAdminController extends Controller
                 return sprintf(
                     '%d-%s-%020d',
                     $trx->is_saldo_awal ? 0 : 1,
-                    \Carbon\Carbon::parse($trx->waktu_transaksi)->format('Y-m-d H:i:s'),
+                    Carbon::parse($trx->waktu_transaksi)->format('Y-m-d H:i:s'),
                     $trx->id
                 );
             })
@@ -401,18 +434,22 @@ class LaporanBankAdminController extends Controller
 
     private function getRekapData(Request $request)
     {
+        $tenantId = Auth::user()->tenant_id;
         $tanggal = $request->input('tanggal', now()->toDateString());
         $cabangId = $request->input('cabang_id');
         $userId = $request->input('user_id');
 
-        $cabang = Cabang::find($cabangId);
-        $user = User::find($userId);
-        $tenantId = Auth::user()->tenant_id;
+        // Wajib terkunci ke tenant aktif agar nama cabang & user toko lain tidak bocor ke PDF/Excel
+        $cabang = Cabang::where(function ($q) use ($tenantId) {
+            $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->findOrFail($cabangId);
 
-        $transaksis = $this->ambilTransaksiHariIni($tenantId, $userId, $tanggal);
-        $hasil = $this->hitungSaldoPerBaris($transaksis);
+        $user = User::where('tenant_id', $tenantId)->findOrFail($userId);
 
-        $kasId = Bank::where('nama_bank', 'Kas')->first()?->id;
+        $transaksis = $this->ambilTransaksiHariIni($tenantId, $user->id, $tanggal);
+        $hasil = $this->hitungSaldoPerBaris($transaksis, $tenantId);
+
+        $kasId = $this->getKasId($tenantId);
 
         $saldoAwalKas = $transaksis->where('is_saldo_awal', 1)
             ->filter(fn($t) => $t->bank_id == $kasId)

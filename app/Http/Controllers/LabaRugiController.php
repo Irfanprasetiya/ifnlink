@@ -2,24 +2,28 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Support\Facades\Auth;
-use App\Models\AkunPengeluaran;
-use Illuminate\Http\Request;
-use App\Models\Bank;
-use App\Models\Cabang;
-use App\Models\User;
-use App\Models\TransaksiBank;
-use Barryvdh\DomPDF\Facade\Pdf;
-use Maatwebsite\Excel\Facades\Excel;
 use App\Exports\LabaRugiExport;
+use App\Models\AkunPengeluaran;
+use App\Models\Cabang;
+use App\Models\TransaksiBank;
+use App\Models\User;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Maatwebsite\Excel\Facades\Excel;
 
 class LabaRugiController extends Controller
 {
+    private function isProTenant(): bool
+    {
+        $tenant = Auth::user()?->tenant;
+        return $tenant && $tenant->plan && $tenant->plan->harga > 0;
+    }
+
     public function index(Request $request)
     {
-        $tenant = Auth::user()->tenant;
-
-        if (!$tenant->plan || $tenant->plan->harga == 0) {
+        if (!$this->isProTenant()) {
             return redirect()->route('upgrade')
                 ->with('error', '⚠️ Fitur Laba/Rugi hanya untuk paket PRO. Pilih paket di bawah ini.');
         }
@@ -30,6 +34,11 @@ class LabaRugiController extends Controller
 
     public function exportPdf(Request $request)
     {
+        if (!$this->isProTenant()) {
+            return redirect()->route('upgrade')
+                ->with('error', '⚠️ Fitur export Laba/Rugi hanya untuk paket PRO.');
+        }
+
         $data = $this->getLabaRugiData($request);
         $pdf = Pdf::loadView('laba_rugi.pdf', $data)->setPaper('a4', 'landscape');
         return $pdf->download('laba-rugi-' . $data['tanggalAwal'] . '-sd-' . $data['tanggalAkhir'] . '.pdf');
@@ -37,18 +46,32 @@ class LabaRugiController extends Controller
 
     public function exportExcel(Request $request)
     {
+        if (!$this->isProTenant()) {
+            return redirect()->route('upgrade')
+                ->with('error', '⚠️ Fitur export Laba/Rugi hanya untuk paket PRO.');
+        }
+
         $data = $this->getLabaRugiData($request);
         return Excel::download(new LabaRugiExport($data), 'laba-rugi-' . $data['tanggalAwal'] . '-sd-' . $data['tanggalAkhir'] . '.xlsx');
     }
 
     private function getLabaRugiData(Request $request)
     {
+        $request->validate([
+            'tanggal_awal' => 'nullable|date',
+            'tanggal_akhir' => 'nullable|date',
+            'cabang_id' => 'nullable|integer',
+        ]);
+
         $tenantId = Auth::user()->tenant_id;
         $tanggalAwal = $request->tanggal_awal ?? now()->startOfMonth()->toDateString();
         $tanggalAkhir = $request->tanggal_akhir ?? now()->toDateString();
         $cabang_id = $request->cabang_id;
 
-        // ✅ Cabang: tenant + data master (Gudang)
+        $startAt = Carbon::parse($tanggalAwal)->startOfDay();
+        $endAt = Carbon::parse($tanggalAkhir)->endOfDay();
+
+        // Cabang: tenant + data master (Gudang)
         $allCabangs = Cabang::where(function ($query) use ($tenantId) {
             $query->where('tenant_id', $tenantId)
                 ->orWhereNull('tenant_id');
@@ -58,47 +81,50 @@ class LabaRugiController extends Controller
             ->get();
 
         $cabangs = $cabang_id
-            ? Cabang::where(function ($query) use ($tenantId) {
-                $query->where('tenant_id', $tenantId)
-                    ->orWhereNull('tenant_id');
-            })->where('id', $cabang_id)->get()
+            ? $allCabangs->where('id', (int) $cabang_id)->values()
             : $allCabangs;
 
-        // ✅ Ambil ID "Oper Saldo" untuk di-skip dari pengeluaran
-        $operSaldoId = AkunPengeluaran::where('nama_akun', 'Oper Saldo')->value('id');
+        // Ambil semua ID "Oper Saldo" untuk di-skip dari pengeluaran
+        $operSaldoIds = AkunPengeluaran::where(function ($q) use ($tenantId) {
+            $q->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->whereRaw('LOWER(TRIM(nama_akun)) = ?', ['oper saldo'])->pluck('id');
+
+        // Ambil user & transaksi dalam sekali query agar tidak terjadi N+1 query
+        $usersByCabang = User::where('tenant_id', $tenantId)
+            ->whereIn('cabang_id', $cabangs->pluck('id'))
+            ->get()
+            ->groupBy('cabang_id');
+
+        $allUserIds = $usersByCabang->flatten()->pluck('id');
+
+        $trxByUser = TransaksiBank::with(['jenis_transaksi', 'bank'])
+            ->where('tenant_id', $tenantId)
+            ->whereIn('user_id', $allUserIds)
+            ->whereBetween('waktu_transaksi', [$startAt, $endAt])
+            ->get()
+            ->groupBy('user_id');
 
         $labaKotor = [];
         $pengeluaran = [];
         $labaBersih = [];
 
         foreach ($cabangs as $cabang) {
-            $users = User::where('tenant_id', $tenantId)->where('cabang_id', $cabang->id)->get();
+            $users = $usersByCabang->get($cabang->id, collect());
             $totalLabaKotorCabang = 0;
 
-            // =============================================
-            // HITUNG LABA KOTOR (Omzet per cabang)
-            // =============================================
             foreach ($users as $user) {
-                $trxList = TransaksiBank::with(['jenis_transaksi', 'bank'])
-                    ->where('tenant_id', $tenantId)
-                    ->where('user_id', $user->id)
-                    ->whereBetween('waktu_transaksi', [
-                        \Carbon\Carbon::parse($tanggalAwal)->startOfDay(),
-                        \Carbon\Carbon::parse($tanggalAkhir)->endOfDay()
-                    ])
-                    ->get();
+                $trxList = $trxByUser->get($user->id, collect());
 
                 foreach ($trxList as $trx) {
-                    $bankName = strtolower($trx->bank->nama_bank ?? '');
-                    $jenis = strtolower($trx->jenis_transaksi->nama_transaksi ?? '');
+                    $bankName = strtolower(trim($trx->bank->nama_bank ?? ''));
+                    $jenis = strtolower(trim($trx->jenis_transaksi->nama_transaksi ?? ''));
 
-                    // Skip Kas & transaksi administratif
                     if ($bankName === 'kas' || in_array($jenis, ['penambahan saldo', 'penambahan kas', 'saldo awal', 'pengurangan kas', 'pengurangan saldo'])) {
                         continue;
                     }
 
-                    $nominal = $trx->nominal ?? 0;
-                    $bayar = $trx->bayar ?? 0;
+                    $nominal = (float) ($trx->nominal ?? 0);
+                    $bayar = (float) ($trx->bayar ?? 0);
 
                     if ($jenis === 'tarik tunai') {
                         $totalLabaKotorCabang += ($nominal - $bayar);
@@ -112,35 +138,18 @@ class LabaRugiController extends Controller
 
             $labaKotor[$cabang->id] = $totalLabaKotorCabang;
 
-            // =============================================
-            // HITUNG PENGELUARAN OPERASIONAL (Semua Bank + Kas)
-            // =============================================
             $pengeluaranOperasional = TransaksiBank::where('tenant_id', $tenantId)
-                ->whereNotNull('akun_pengeluaran_id')           // ✅ Punya kategori pengeluaran
-                ->when($operSaldoId, function ($q) use ($operSaldoId) {
-                    return $q->where('akun_pengeluaran_id', '!=', $operSaldoId); // ✅ Skip Oper Saldo
+                ->whereNotNull('akun_pengeluaran_id')
+                ->when($operSaldoIds->isNotEmpty(), function ($q) use ($operSaldoIds) {
+                    return $q->whereNotIn('akun_pengeluaran_id', $operSaldoIds);
                 })
                 ->where('cabang_id', $cabang->id)
-                ->whereBetween('waktu_transaksi', [
-                    \Carbon\Carbon::parse($tanggalAwal)->startOfDay(),
-                    \Carbon\Carbon::parse($tanggalAkhir)->endOfDay()
-                ])
+                ->whereBetween('waktu_transaksi', [$startAt, $endAt])
                 ->sum('nominal');
 
             $pengeluaran[$cabang->id] = $pengeluaranOperasional;
-
-            // =============================================
-            // HITUNG LABA BERSIH
-            // =============================================
             $labaBersih[$cabang->id] = $labaKotor[$cabang->id] - $pengeluaran[$cabang->id];
         }
-
-        // =============================================
-        // TOTAL KESELURUHAN
-        // =============================================
-        $totalLabaKotor = array_sum($labaKotor);
-        $totalPengeluaran = array_sum($pengeluaran);
-        $totalLabaBersih = array_sum($labaBersih);
 
         return [
             'cabangs' => $cabangs,
@@ -151,9 +160,9 @@ class LabaRugiController extends Controller
             'labaKotor' => $labaKotor,
             'pengeluaran' => $pengeluaran,
             'labaBersih' => $labaBersih,
-            'totalLabaKotor' => $totalLabaKotor,
-            'totalPengeluaran' => $totalPengeluaran,
-            'totalLabaBersih' => $totalLabaBersih,
+            'totalLabaKotor' => array_sum($labaKotor),
+            'totalPengeluaran' => array_sum($pengeluaran),
+            'totalLabaBersih' => array_sum($labaBersih),
         ];
     }
 }

@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use App\Models\HargaCabang;
+use App\Traits\BelongsToTenant;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 /**
  * Voucher (PRODUK UMUM)
@@ -13,9 +15,11 @@ use App\Models\HargaCabang;
  */
 class Voucher extends Model
 {
+    use HasFactory, BelongsToTenant;
     protected $fillable = [
         'kategori_id',
         'nama_produk',
+        'jenis_produk',
         'harga_beli',
         'harga_jual',
         'keterangan',

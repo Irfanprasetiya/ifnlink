@@ -38,10 +38,13 @@ class BankSaldoController extends Controller
         $users = User::with('cabang')->where('tenant_id', $tenantId)->orderBy('name', 'asc')->get();
         $usersFilter = User::with('cabang')->where('tenant_id', $tenantId)
             ->when($cabang_id, fn($q) => $q->where('cabang_id', $cabang_id))->orderBy('name', 'asc')->get();
+
+        // Kecualikan 'Oper Saldo' dari dropdown pengeluaran agar tidak terjadi pengurangan sepihak
         $akunPengeluaran = AkunPengeluaran::where(function ($query) use ($tenantId) {
             $query->where('tenant_id', $tenantId)
                 ->orWhereNull('tenant_id');
         })
+            ->whereRaw('LOWER(nama_akun) != ?', ['oper saldo'])
             ->orderBy('nama_akun', 'asc')
             ->get();
 
@@ -154,7 +157,11 @@ class BankSaldoController extends Controller
 
     public function store(Request $request)
     {
-        // ✅ Validasi dinamis
+        // ✅ Sanitasi format ribuan di backend
+        $request->merge([
+            'nominal' => $request->filled('nominal') ? preg_replace('/\D/', '', (string) $request->nominal) : null,
+        ]);
+
         $rules = [
             'cabang_id' => 'required',
             'bank_id' => 'required',
@@ -163,7 +170,6 @@ class BankSaldoController extends Controller
             'jenis_transaksi' => 'required|in:penambahan,pengeluaran',
         ];
 
-        // ✅ Akun pengeluaran WAJIB jika jenis = pengeluaran
         if ($request->jenis_transaksi === 'pengeluaran') {
             $rules['akun_pengeluaran_id'] = 'required|exists:akun_pengeluarans,id';
         }
@@ -172,12 +178,19 @@ class BankSaldoController extends Controller
 
         $tenantId = Auth::user()->tenant_id;
         $tanggal = now()->toDateString();
-        $bank = Bank::findOrFail($request->bank_id);
+
+        // Pastikan user & bank milik tenant sendiri
+        $targetUser = User::where('tenant_id', $tenantId)->findOrFail($request->user_id);
+        $cabangId = $targetUser->cabang_id ?? $request->cabang_id;
+
+        $bank = Bank::where(function ($query) use ($tenantId) {
+            $query->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->findOrFail($request->bank_id);
 
         $cekSaldoAwal = TransaksiBank::where('tenant_id', $tenantId)
-            ->where('cabang_id', $request->cabang_id)
-            ->where('bank_id', $request->bank_id)
-            ->where('user_id', $request->user_id)
+            ->where('cabang_id', $cabangId)
+            ->where('bank_id', $bank->id)
+            ->where('user_id', $targetUser->id)
             ->where('is_saldo_awal', 1)
             ->exists();
 
@@ -190,36 +203,65 @@ class BankSaldoController extends Controller
         $kredit = $request->jenis_transaksi === 'pengeluaran' ? $nominal : 0;
 
         $namaJenisTransaksi = $request->jenis_transaksi === 'pengeluaran'
-            ? ($bank->nama_bank === 'Kas' ? 'Pengurangan Kas' : 'Pengurangan Saldo')
-            : ($bank->nama_bank === 'Kas' ? 'Penambahan Kas' : 'Penambahan Saldo');
+            ? (strtolower($bank->nama_bank) === 'kas' ? 'Pengurangan Kas' : 'Pengurangan Saldo')
+            : (strtolower($bank->nama_bank) === 'kas' ? 'Penambahan Kas' : 'Penambahan Saldo');
 
         $jenisTransaksi = JenisTransaksi::where('nama_transaksi', $namaJenisTransaksi)->first();
         if (!$jenisTransaksi) {
             return back()->with('error', 'Jenis transaksi tidak ditemukan!');
         }
 
-        // ✅ Set akun pengeluaran & keterangan (TANPA cek jenis_transaksi)
-        $akunPengeluaranId = $request->akun_pengeluaran_id ?: null;
+        $akunPengeluaranId = $request->jenis_transaksi === 'pengeluaran' ? ($request->akun_pengeluaran_id ?: null) : null;
         $keterangan = $request->input('keterangan', '-');
 
-        // ✅ Fallback: kalau pengeluaran tapi akun null, tolak
-        if ($request->jenis_transaksi === 'pengeluaran' && !$akunPengeluaranId) {
-            return back()->with('error', '⚠️ Kategori pengeluaran wajib dipilih!')->withInput();
-        }
-
-        if ($akunPengeluaranId) {
-            $akun = AkunPengeluaran::find($akunPengeluaranId);
-            if ($akun) {
-                $keterangan = $akun->nama_akun . ($request->keterangan ? ' - ' . $request->keterangan : '');
+        if ($request->jenis_transaksi === 'pengeluaran') {
+            if (!$akunPengeluaranId) {
+                return back()->with('error', '⚠️ Kategori pengeluaran wajib dipilih!')->withInput();
             }
+
+            $akun = AkunPengeluaran::where(function ($query) use ($tenantId) {
+                $query->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+            })->findOrFail($akunPengeluaranId);
+
+            if (strtolower(trim($akun->nama_akun)) === 'oper saldo') {
+                return back()->with('error', 'Untuk pindah saldo antar akun/cabang, silakan gunakan tombol Oper.')->withInput();
+            }
+
+            $keterangan = $akun->nama_akun . ($request->keterangan ? ' - ' . $request->keterangan : '');
         }
 
-        DB::transaction(function () use ($request, $bank, $nominal, $debit, $kredit, $jenisTransaksi, $tenantId, $tanggal, $keterangan, $akunPengeluaranId) {
+        $hasil = DB::transaction(function () use ($request, $bank, $nominal, $debit, $kredit, $jenisTransaksi, $tenantId, $cabangId, $targetUser, $tanggal, $keterangan, $akunPengeluaranId) {
+
+            // ✅ Lock user & bank agar tidak terjadi race condition saldo minus
+            User::where('id', $targetUser->id)->lockForUpdate()->first();
+            Bank::where('id', $bank->id)->lockForUpdate()->first();
+
+            // ✅ Cek kecukupan saldo saat jenis transaksi = pengeluaran
+            if ($request->jenis_transaksi === 'pengeluaran') {
+                $transaksisHariIni = TransaksiBank::with(['jenis_transaksi', 'bank'])
+                    ->where('tenant_id', $tenantId)
+                    ->where('cabang_id', $cabangId)
+                    ->where('user_id', $targetUser->id)
+                    ->whereDate('waktu_transaksi', $tanggal)
+                    ->orderBy('waktu_transaksi', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->get();
+
+                $saldoPerBank = $this->hitungSaldoPerBank($transaksisHariIni);
+                $saldoSaatIni = (float) ($saldoPerBank[strtolower($bank->nama_bank)] ?? 0);
+
+                if ($saldoSaatIni <= 0 || $nominal > $saldoSaatIni) {
+                    return [
+                        'status' => 'saldo_kurang',
+                        'saldo' => max(0, $saldoSaatIni),
+                    ];
+                }
+            }
 
             $row = TransaksiBank::where('bank_id', $bank->id)
                 ->where('tenant_id', $tenantId)
-                ->where('cabang_id', $request->cabang_id)
-                ->where('user_id', $request->user_id)
+                ->where('cabang_id', $cabangId)
+                ->where('user_id', $targetUser->id)
                 ->whereDate('waktu_transaksi', $tanggal)
                 ->selectRaw('SUM(debit) as total_debit, SUM(kredit) as total_kredit')
                 ->first();
@@ -229,8 +271,8 @@ class BankSaldoController extends Controller
 
             TransaksiBank::create([
                 'tenant_id' => $tenantId,
-                'cabang_id' => $request->cabang_id,
-                'user_id' => $request->user_id,
+                'cabang_id' => $cabangId,
+                'user_id' => $targetUser->id,
                 'bank_id' => $bank->id,
                 'jenis_transaksi_id' => $jenisTransaksi->id,
                 'akun_pengeluaran_id' => $akunPengeluaranId,
@@ -244,13 +286,27 @@ class BankSaldoController extends Controller
                 'is_saldo_awal' => 0,
                 'waktu_transaksi' => now(),
             ]);
+
+            return ['status' => 'ok'];
         });
+
+        if ($hasil['status'] === 'saldo_kurang') {
+            return back()
+                ->with('error', "Saldo {$bank->nama_bank} tidak mencukupi untuk pengeluaran ini (Sisa: Rp " . number_format($hasil['saldo'], 0, ',', '.') . ').')
+                ->withInput();
+        }
 
         return back()->with('success', 'Transaksi berhasil disimpan.');
     }
 
     public function transferAntarCabang(Request $request)
     {
+        // ✅ Sanitasi format ribuan di backend
+        $request->merge([
+            'nominal_keluar' => $request->filled('nominal_keluar') ? preg_replace('/\D/', '', (string) $request->nominal_keluar) : null,
+            'nominal_masuk' => $request->filled('nominal_masuk') ? preg_replace('/\D/', '', (string) $request->nominal_masuk) : null,
+        ]);
+
         $request->validate([
             'source_user_id' => 'required',
             'source_bank_id' => 'required',
@@ -258,20 +314,66 @@ class BankSaldoController extends Controller
             'dest_user_id' => 'required',
             'dest_bank_id' => 'required',
             'nominal_masuk' => 'nullable|numeric|min:0',
+            'keterangan' => 'nullable|string|max:255',
         ]);
 
         $tenantId = Auth::user()->tenant_id;
         $tanggal = now()->toDateString();
-        $nominalKeluar = $request->nominal_keluar;
-        $nominalMasuk = $request->nominal_masuk > 0 ? $request->nominal_masuk : $nominalKeluar;
+        $nominalKeluar = (float) $request->nominal_keluar;
+        $nominalMasuk = ($request->nominal_masuk !== null && (float) $request->nominal_masuk > 0)
+            ? (float) $request->nominal_masuk
+            : $nominalKeluar;
 
-        $sourceUser = User::with('cabang')->findOrFail($request->source_user_id);
-        $destUser = User::with('cabang')->findOrFail($request->dest_user_id);
-        $sourceBank = Bank::findOrFail($request->source_bank_id);
-        $destBank = Bank::findOrFail($request->dest_bank_id);
+        if ($nominalMasuk > $nominalKeluar) {
+            return back()->with('error', 'Nominal masuk tidak boleh lebih besar dari nominal keluar.')->withInput();
+        }
 
-        // ✅ Ambil ID "Oper Saldo"
-        $operSaldoId = AkunPengeluaran::where('nama_akun', 'Oper Saldo')->value('id');
+        // Pastikan user & bank asal/tujuan milik tenant sendiri
+        $sourceUser = User::with('cabang')->where('tenant_id', $tenantId)->findOrFail($request->source_user_id);
+        $destUser = User::with('cabang')->where('tenant_id', $tenantId)->findOrFail($request->dest_user_id);
+
+        $sourceBank = Bank::where(function ($query) use ($tenantId) {
+            $query->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->findOrFail($request->source_bank_id);
+
+        $destBank = Bank::where(function ($query) use ($tenantId) {
+            $query->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->findOrFail($request->dest_bank_id);
+
+        // ✅ Cegah oper saldo ke rekening & user yang sama persis
+        if ($sourceUser->id === $destUser->id && $sourceBank->id === $destBank->id) {
+            return back()->with('error', 'Akun sumber dan tujuan oper saldo tidak boleh sama.')->withInput();
+        }
+
+        // Pastikan akun kategori 'Oper Saldo' tersedia (menyertakan kolom wajib datetime)
+        $operSaldo = AkunPengeluaran::where(function ($query) use ($tenantId) {
+            $query->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+        })->whereRaw('LOWER(nama_akun) = ?', ['oper saldo'])->first();
+
+        if (!$operSaldo) {
+            $operSaldo = AkunPengeluaran::forceCreate([
+                'tenant_id' => null,
+                'nama_akun' => 'Oper Saldo',
+                'datetime' => now(),
+            ]);
+        }
+
+        // Jika ada selisih admin saat oper, siapkan kategori Biaya Admin Bank agar terhitung di Laba Rugi
+        $selisihAdmin = $nominalKeluar - $nominalMasuk;
+        $biayaAdminAkun = null;
+        if ($selisihAdmin > 0) {
+            $biayaAdminAkun = AkunPengeluaran::where(function ($query) use ($tenantId) {
+                $query->where('tenant_id', $tenantId)->orWhereNull('tenant_id');
+            })->whereRaw('LOWER(nama_akun) LIKE ?', ['%admin%'])->first();
+
+            if (!$biayaAdminAkun) {
+                $biayaAdminAkun = AkunPengeluaran::forceCreate([
+                    'tenant_id' => null,
+                    'nama_akun' => 'Biaya Admin Bank',
+                    'datetime' => now(),
+                ]);
+            }
+        }
 
         $jenisSumber = strtolower($sourceBank->nama_bank) === 'kas'
             ? JenisTransaksi::where('nama_transaksi', 'Pengurangan Kas')->first()
@@ -285,13 +387,37 @@ class BankSaldoController extends Controller
             return back()->with('error', 'Jenis transaksi tidak ditemukan!')->withInput();
         }
 
-        $namaSumber = "{$sourceUser->name} ({$sourceUser->cabang->nama_cabang}) - {$sourceBank->nama_bank}";
-        $namaTujuan = "{$destUser->name} ({$destUser->cabang->nama_cabang}) - {$destBank->nama_bank}";
+        $namaSumber = "{$sourceUser->name} (" . ($sourceUser->cabang->nama_cabang ?? '-') . ") - {$sourceBank->nama_bank}";
+        $namaTujuan = "{$destUser->name} (" . ($destUser->cabang->nama_cabang ?? '-') . ") - {$destBank->nama_bank}";
 
-        DB::transaction(function () use ($request, $tenantId, $tanggal, $nominalKeluar, $nominalMasuk, $sourceUser, $destUser, $sourceBank, $destBank, $jenisSumber, $jenisTujuan, $namaSumber, $namaTujuan, $operSaldoId) {
+        $hasil = DB::transaction(function () use ($request, $tenantId, $tanggal, $nominalKeluar, $nominalMasuk, $selisihAdmin, $sourceUser, $destUser, $sourceBank, $destBank, $jenisSumber, $jenisTujuan, $namaSumber, $namaTujuan, $operSaldo, $biayaAdminAkun) {
+
+            // ✅ Lock user & bank sumber untuk mencegah race condition saldo minus
+            User::where('id', $sourceUser->id)->lockForUpdate()->first();
+            Bank::where('id', $sourceBank->id)->lockForUpdate()->first();
+
+            // Hitung saldo dashboard aktual user sumber pada tanggal berjalan
+            $transaksisSumber = TransaksiBank::with(['jenis_transaksi', 'bank'])
+                ->where('tenant_id', $tenantId)
+                ->where('cabang_id', $sourceUser->cabang_id)
+                ->where('user_id', $sourceUser->id)
+                ->whereDate('waktu_transaksi', $tanggal)
+                ->orderBy('waktu_transaksi', 'asc')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            $saldoPerBankSumber = $this->hitungSaldoPerBank($transaksisSumber);
+            $saldoDashboardSumber = (float) ($saldoPerBankSumber[strtolower($sourceBank->nama_bank)] ?? 0);
+
+            if ($saldoDashboardSumber <= 0 || $nominalKeluar > $saldoDashboardSumber) {
+                return [
+                    'status' => 'saldo_kurang',
+                    'saldo' => max(0, $saldoDashboardSumber),
+                ];
+            }
 
             // =============================================
-            // SUMBER (Uang Keluar)
+            // 1. SUMBER: Pokok Oper Saldo (Non-Laba Rugi)
             // =============================================
             $rowSumber = TransaksiBank::where('bank_id', $sourceBank->id)
                 ->where('tenant_id', $tenantId)
@@ -301,6 +427,7 @@ class BankSaldoController extends Controller
                 ->selectRaw('SUM(debit) as total_debit, SUM(kredit) as total_kredit')
                 ->first();
             $saldoSumberSebelum = ($rowSumber->total_debit ?? 0) - ($rowSumber->total_kredit ?? 0);
+            $saldoSumberSetelahOper = $saldoSumberSebelum - $nominalMasuk;
 
             TransaksiBank::create([
                 'bank_id' => $sourceBank->id,
@@ -308,20 +435,43 @@ class BankSaldoController extends Controller
                 'cabang_id' => $sourceUser->cabang_id,
                 'tenant_id' => $tenantId,
                 'jenis_transaksi_id' => $jenisSumber->id,
-                'akun_pengeluaran_id' => $operSaldoId, // ✅ Set ke Oper Saldo
-                'nominal' => $nominalKeluar,
-                'bayar' => $nominalKeluar,
+                'akun_pengeluaran_id' => $operSaldo->id,
+                'nominal' => $nominalMasuk,
+                'bayar' => $nominalMasuk,
                 'debit' => 0,
-                'kredit' => $nominalKeluar,
+                'kredit' => $nominalMasuk,
                 'saldo_awal' => $saldoSumberSebelum,
-                'saldo_akhir' => $saldoSumberSebelum - $nominalKeluar,
+                'saldo_akhir' => $saldoSumberSetelahOper,
                 'is_saldo_awal' => 0,
                 'waktu_transaksi' => now(),
                 'keterangan' => "Oper ke {$namaTujuan}" . ($request->keterangan ? ' - ' . $request->keterangan : ''),
             ]);
 
             // =============================================
-            // TUJUAN (Uang Masuk)
+            // 2. SUMBER: Biaya Admin Oper Saldo (Masuk Laba Rugi jika ada selisih)
+            // =============================================
+            if ($selisihAdmin > 0 && $biayaAdminAkun) {
+                TransaksiBank::create([
+                    'bank_id' => $sourceBank->id,
+                    'user_id' => $sourceUser->id,
+                    'cabang_id' => $sourceUser->cabang_id,
+                    'tenant_id' => $tenantId,
+                    'jenis_transaksi_id' => $jenisSumber->id,
+                    'akun_pengeluaran_id' => $biayaAdminAkun->id,
+                    'nominal' => $selisihAdmin,
+                    'bayar' => $selisihAdmin,
+                    'debit' => 0,
+                    'kredit' => $selisihAdmin,
+                    'saldo_awal' => $saldoSumberSetelahOper,
+                    'saldo_akhir' => $saldoSumberSetelahOper - $selisihAdmin,
+                    'is_saldo_awal' => 0,
+                    'waktu_transaksi' => now(),
+                    'keterangan' => "Biaya Admin Oper ke {$namaTujuan}",
+                ]);
+            }
+
+            // =============================================
+            // 3. TUJUAN: Uang Masuk (Non-Laba Rugi)
             // =============================================
             $rowTujuan = TransaksiBank::where('bank_id', $destBank->id)
                 ->where('tenant_id', $tenantId)
@@ -338,7 +488,7 @@ class BankSaldoController extends Controller
                 'cabang_id' => $destUser->cabang_id,
                 'tenant_id' => $tenantId,
                 'jenis_transaksi_id' => $jenisTujuan->id,
-                'akun_pengeluaran_id' => $operSaldoId, // ✅ Set ke Oper Saldo
+                'akun_pengeluaran_id' => $operSaldo->id,
                 'nominal' => $nominalMasuk,
                 'bayar' => $nominalMasuk,
                 'debit' => $nominalMasuk,
@@ -349,7 +499,15 @@ class BankSaldoController extends Controller
                 'waktu_transaksi' => now(),
                 'keterangan' => "Oper dari {$namaSumber}" . ($request->keterangan ? ' - ' . $request->keterangan : ''),
             ]);
+
+            return ['status' => 'ok'];
         });
+
+        if ($hasil['status'] === 'saldo_kurang') {
+            return back()
+                ->with('error', "Saldo {$namaSumber} tidak mencukupi untuk Oper Saldo (Sisa: Rp " . number_format($hasil['saldo'], 0, ',', '.') . ').')
+                ->withInput();
+        }
 
         return redirect()->route('trx-bank.index')->with('success', "Oper dari {$namaSumber} ke {$namaTujuan} berhasil.");
     }
@@ -366,6 +524,10 @@ class BankSaldoController extends Controller
 
     public function destroy(BankSaldo $bankSaldo)
     {
+        if ($bankSaldo->tenant_id !== Auth::user()->tenant_id) {
+            abort(403, 'Aksi tidak diizinkan.');
+        }
+
         $bankSaldo->delete();
         return back()->with('success', 'Saldo berhasil dihapus.');
     }

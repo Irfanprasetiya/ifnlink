@@ -33,7 +33,7 @@
                     ($tenant->plan->nama_paket ?? 'PRO') .
                     '</strong> Anda belum aktif. Silakan selesaikan pembayaran untuk mulai menggunakan semua fitur.',
                 'button_label' => 'Bayar Sekarang',
-                'button_route' => route('checkout', $tenant->plan_id),
+                'button_route' => $tenant->plan_id ? route('checkout', $tenant->plan_id) : route('landing.pricing'),
                 'icon_path' => 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',
             ],
         };
