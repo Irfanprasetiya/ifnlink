@@ -340,6 +340,23 @@
 
     {{-- MODAL EDIT --}}
     @foreach ($transaksis as $trx)
+        @php
+            $namaJenis = strtolower($trx->jenis_transaksi->nama_transaksi ?? '');
+            $isTTInit = str_contains($namaJenis, 'tarik') || preg_match('/\btt\b/', $namaJenis);
+            $isTFInit = str_contains($namaJenis, 'transfer') || preg_match('/\btf\b/', $namaJenis);
+
+            // Hitung nilai awal admin dari selisih nominal & bayar (atau gunakan kolom admin jika ada)
+            if (isset($trx->admin)) {
+                $adminInit = (float) $trx->admin;
+            } elseif ($isTTInit) {
+                $adminInit = max(0, (float) $trx->nominal - (float) $trx->bayar);
+            } elseif ($isTFInit) {
+                $adminInit = max(0, (float) $trx->bayar - (float) $trx->nominal);
+            } else {
+                $adminInit = 0;
+            }
+        @endphp
+
         <div id="edit-modal-{{ $trx->id }}" tabindex="-1"
             class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
             onclick="if(event.target === this) this.classList.add('hidden')">
@@ -358,7 +375,7 @@
 
                 <div class="max-h-[75vh] overflow-y-auto pr-0.5">
                     <form action="{{ route('laporan-bank.update', $trx->id) }}" method="POST"
-                        onsubmit="return submitEditForm(this)" class="space-y-4">
+                        onsubmit="return submitEditForm(this)" class="space-y-4 edit-trx-form">
                         @csrf
                         @method('PUT')
 
@@ -379,11 +396,12 @@
                         <div>
                             <label class="block text-xs font-semibold text-slate-700 mb-1.5">Jenis Transaksi</label>
                             <select name="jenis_transaksi_id"
-                                class="w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-[#1d62fb]"
+                                class="edit-jenis-select w-full bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-base sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-[#1d62fb]"
                                 required>
                                 <option value="">Pilih Jenis Transaksi</option>
                                 @foreach ($jenisTransaksis as $jenis)
                                     <option value="{{ $jenis->id }}"
+                                        data-nama="{{ strtolower($jenis->nama_transaksi) }}"
                                         {{ $trx->jenis_transaksi_id == $jenis->id ? 'selected' : '' }}>
                                         {{ $jenis->nama_transaksi }}
                                     </option>
@@ -391,6 +409,7 @@
                             </select>
                         </div>
 
+                        {{-- Nominal & Uang Bayar --}}
                         <div class="grid grid-cols-2 gap-3.5">
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1.5">Nominal</label>
@@ -399,10 +418,11 @@
                                         class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 text-xs font-semibold">Rp</span>
                                     <input type="text" inputmode="numeric" name="nominal"
                                         value="{{ number_format($trx->nominal, 0, ',', '.') }}"
-                                        class="currency-input-edit font-semibold tabular-nums w-full bg-white border border-slate-300 rounded-lg pl-9 pr-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#1d62fb]"
+                                        class="currency-input-edit edit-nominal-input font-semibold tabular-nums w-full bg-white border border-slate-300 rounded-lg pl-9 pr-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#1d62fb]"
                                         required>
                                 </div>
                             </div>
+
                             <div>
                                 <label class="block text-xs font-semibold text-slate-700 mb-1.5">Uang Bayar</label>
                                 <div class="relative">
@@ -410,8 +430,30 @@
                                         class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 text-xs font-semibold">Rp</span>
                                     <input type="text" inputmode="numeric" name="bayar"
                                         value="{{ number_format($trx->bayar, 0, ',', '.') }}"
-                                        class="currency-input-edit font-semibold tabular-nums w-full bg-white border border-slate-300 rounded-lg pl-9 pr-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#1d62fb]">
+                                        class="currency-input-edit edit-bayar-input font-semibold tabular-nums w-full bg-white border border-slate-300 rounded-lg pl-9 pr-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#1d62fb]">
                                 </div>
+                            </div>
+                        </div>
+
+                        {{-- Field Admin (Otomatis muncul untuk TT & TF) --}}
+                        <div class="edit-admin-wrapper {{ $isTTInit || $isTFInit ? '' : 'hidden' }}">
+                            <label class="block text-xs font-semibold text-slate-700 mb-1.5">
+                                Admin
+                                <span class="edit-admin-hint text-[11px] font-normal text-slate-500 ml-1">
+                                    @if ($isTTInit)
+                                        (Bayar = Nominal - Admin)
+                                    @elseif ($isTFInit)
+                                        (Otomatis: Bayar - Nominal)
+                                    @endif
+                                </span>
+                            </label>
+                            <div class="relative">
+                                <span
+                                    class="absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400 text-xs font-semibold">Rp</span>
+                                <input type="text" inputmode="numeric" name="admin"
+                                    value="{{ number_format($adminInit, 0, ',', '.') }}"
+                                    class="currency-input-edit edit-admin-input font-semibold tabular-nums w-full border border-slate-300 rounded-lg pl-9 pr-3.5 py-2.5 text-base sm:text-sm text-slate-900 focus:outline-none focus:border-[#1d62fb] {{ $isTFInit ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white' }}"
+                                    {{ $isTFInit ? 'disabled' : '' }}>
                             </div>
                         </div>
 
@@ -427,12 +469,20 @@
                         <div class="pt-2 flex gap-2 justify-end">
                             <button type="button"
                                 onclick="document.getElementById('edit-modal-{{ $trx->id }}').classList.add('hidden')"
-                                class="touch-manipulation px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700">
+                                class="btn-cancel-edit touch-manipulation px-4 py-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-50 disabled:cursor-not-allowed">
                                 Batal
                             </button>
                             <button type="submit"
-                                class="touch-manipulation bg-[#1d62fb] hover:bg-blue-700 active:bg-blue-800 text-white font-semibold px-5 py-2.5 rounded-lg text-xs">
-                                Simpan Perubahan
+                                class="btn-submit-edit touch-manipulation inline-flex items-center justify-center gap-2 bg-[#1d62fb] hover:bg-blue-700 active:bg-blue-800 text-white font-semibold px-5 py-2.5 rounded-lg text-xs disabled:opacity-60 disabled:cursor-not-allowed">
+                                <svg class="btn-edit-spinner hidden w-4 h-4 animate-spin" fill="none"
+                                    viewBox="0 0 24 24">
+                                    <circle class="opacity-25" cx="12" cy="12" r="10"
+                                        stroke="currentColor" stroke-width="4"></circle>
+                                    <path class="opacity-75" fill="currentColor"
+                                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z">
+                                    </path>
+                                </svg>
+                                <span class="btn-edit-text">Simpan Perubahan</span>
                             </button>
                         </div>
                     </form>
@@ -458,6 +508,24 @@
             }
         }
 
+        function parseRupiah(val) {
+            const num = parseInt(String(val || '').replace(/\D/g, ''), 10);
+            return isNaN(num) ? 0 : num;
+        }
+
+        function formatRupiah(num) {
+            return num > 0 ? new Intl.NumberFormat('id-ID').format(num) : '0';
+        }
+
+        function detectJenisType(selectEl) {
+            const opt = selectEl.options[selectEl.selectedIndex];
+            const nama = (opt?.getAttribute('data-nama') || opt?.textContent || '').toLowerCase();
+            if (nama.includes('tarik') || /\btt\b/.test(nama)) return 'TT';
+            if (nama.includes('transfer') || /\btf\b/.test(nama)) return 'TF';
+            return 'OTHER';
+        }
+
+        // Format input ribuan
         document.querySelectorAll('.currency-input-edit').forEach(function(input) {
             input.addEventListener('input', function() {
                 let raw = this.value.replace(/\D/g, '');
@@ -465,12 +533,133 @@
             });
         });
 
+        // Logika dinamis Edit Modal (TT vs TF)
+        document.querySelectorAll('.edit-trx-form').forEach(function(form) {
+            const jenisSelect = form.querySelector('.edit-jenis-select');
+            const nominalInput = form.querySelector('.edit-nominal-input');
+            const bayarInput = form.querySelector('.edit-bayar-input');
+            const adminWrapper = form.querySelector('.edit-admin-wrapper');
+            const adminInput = form.querySelector('.edit-admin-input');
+            const adminHint = form.querySelector('.edit-admin-hint');
+
+            function syncUI() {
+                const tipe = detectJenisType(jenisSelect);
+
+                if (tipe === 'TT') {
+                    adminWrapper.classList.remove('hidden');
+                    adminInput.disabled = false;
+                    adminInput.classList.remove('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
+                    adminInput.classList.add('bg-white');
+                    adminHint.textContent = '(Bayar = Nominal - Admin)';
+
+                    bayarInput.readOnly = true;
+                    bayarInput.classList.add('bg-slate-100', 'text-slate-600');
+                    bayarInput.classList.remove('bg-white');
+
+                    // Hitung ulang bayar = nominal - admin
+                    const nominal = parseRupiah(nominalInput.value);
+                    const admin = parseRupiah(adminInput.value);
+                    bayarInput.value = formatRupiah(Math.max(0, nominal - admin));
+                } else if (tipe === 'TF') {
+                    adminWrapper.classList.remove('hidden');
+                    adminInput.disabled = true;
+                    adminInput.classList.add('bg-slate-100', 'text-slate-500', 'cursor-not-allowed');
+                    adminInput.classList.remove('bg-white');
+                    adminHint.textContent = '(Otomatis: Bayar - Nominal)';
+
+                    bayarInput.readOnly = false;
+                    bayarInput.classList.remove('bg-slate-100', 'text-slate-600');
+                    bayarInput.classList.add('bg-white');
+
+                    // Hitung ulang admin = bayar - nominal
+                    const nominal = parseRupiah(nominalInput.value);
+                    const bayar = parseRupiah(bayarInput.value);
+                    adminInput.value = formatRupiah(Math.max(0, bayar - nominal));
+                } else {
+                    adminWrapper.classList.add('hidden');
+                    adminInput.disabled = true;
+                    bayarInput.readOnly = false;
+                    bayarInput.classList.remove('bg-slate-100', 'text-slate-600');
+                    bayarInput.classList.add('bg-white');
+                    adminHint.textContent = '';
+                }
+            }
+
+            jenisSelect.addEventListener('change', syncUI);
+
+            nominalInput.addEventListener('input', function() {
+                const tipe = detectJenisType(jenisSelect);
+                const nominal = parseRupiah(nominalInput.value);
+                if (tipe === 'TT') {
+                    const admin = parseRupiah(adminInput.value);
+                    bayarInput.value = formatRupiah(Math.max(0, nominal - admin));
+                } else if (tipe === 'TF') {
+                    const bayar = parseRupiah(bayarInput.value);
+                    adminInput.value = formatRupiah(Math.max(0, bayar - nominal));
+                }
+            });
+
+            bayarInput.addEventListener('input', function() {
+                if (detectJenisType(jenisSelect) === 'TF') {
+                    const nominal = parseRupiah(nominalInput.value);
+                    const bayar = parseRupiah(bayarInput.value);
+                    adminInput.value = formatRupiah(Math.max(0, bayar - nominal));
+                }
+            });
+
+            adminInput.addEventListener('input', function() {
+                if (detectJenisType(jenisSelect) === 'TT') {
+                    const nominal = parseRupiah(nominalInput.value);
+                    const admin = parseRupiah(adminInput.value);
+                    bayarInput.value = formatRupiah(Math.max(0, nominal - admin));
+                }
+            });
+
+            // Inisialisasi saat halaman dimuat
+            syncUI();
+        });
+
         function submitEditForm(form) {
+            // Cegah klik 2 kali
+            if (form.dataset.submitting === 'true') {
+                return false;
+            }
+            form.dataset.submitting = 'true';
+
+            // Bersihkan format ribuan sebelum kirim ke server
             form.querySelectorAll('.currency-input-edit').forEach(function(input) {
                 input.value = input.value.replace(/\D/g, '');
             });
+
+            // Aktifkan status loading pada tombol
+            const submitBtn = form.querySelector('.btn-submit-edit');
+            const cancelBtn = form.querySelector('.btn-cancel-edit');
+            const spinner = form.querySelector('.btn-edit-spinner');
+            const btnText = form.querySelector('.btn-edit-text');
+
+            if (submitBtn) submitBtn.disabled = true;
+            if (cancelBtn) cancelBtn.disabled = true;
+            if (spinner) spinner.classList.remove('hidden');
+            if (btnText) btnText.textContent = 'Menyimpan...';
+
             return true;
         }
+
+        // Reset tombol jika pengguna kembali lewat tombol Back browser (bfcache)
+        window.addEventListener('pageshow', function() {
+            document.querySelectorAll('.edit-trx-form').forEach(function(form) {
+                form.dataset.submitting = 'false';
+                const submitBtn = form.querySelector('.btn-submit-edit');
+                const cancelBtn = form.querySelector('.btn-cancel-edit');
+                const spinner = form.querySelector('.btn-edit-spinner');
+                const btnText = form.querySelector('.btn-edit-text');
+
+                if (submitBtn) submitBtn.disabled = false;
+                if (cancelBtn) cancelBtn.disabled = false;
+                if (spinner) spinner.classList.add('hidden');
+                if (btnText) btnText.textContent = 'Simpan Perubahan';
+            });
+        });
 
         document.addEventListener('DOMContentLoaded', function() {
             const cabangSelect = document.getElementById('cabang_id');

@@ -9,7 +9,7 @@
         <div
             class="hidden lg:flex lg:w-5/12 xl:w-1/2 lg:h-full lg:overflow-hidden items-center justify-center bg-slate-50 border-r border-slate-200 p-6 xl:p-10 select-none">
             <div class="w-full h-full max-w-xl rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-sm">
-                <img src="{{ asset('assets/images/hero/banner-login.png') }}" alt="Banner Omzetly.id"
+                <img src="{{ asset('assets/images/hero/banner-login.jpg') }}" alt="Banner Omzetly.id"
                     class="w-full h-full object-cover object-center block">
             </div>
         </div>
