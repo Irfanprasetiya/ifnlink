@@ -224,14 +224,6 @@
     <script>
         const STRUK_DATA = @json($strukPayload);
         const LINE_WIDTH = 32;
-        const printerServices = [
-            '000018f0-0000-1000-8000-00805f9b34fb',
-            '0000ff00-0000-1000-8000-00805f9b34fb',
-            '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-            'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
-        ];
-        const BT_STORAGE_KEY = 'omzetly_bt_printer_id';
-
         let bluetoothDevice = null;
         let bluetoothCharacteristic = null;
 
@@ -239,8 +231,6 @@
             if (!window.isSecureContext || !navigator.bluetooth) {
                 const btWrap = document.getElementById('web-bt-wrapper');
                 if (btWrap) btWrap.classList.add('hidden');
-            } else {
-                autoReconnectBluetooth();
             }
 
             if ('serial' in navigator) {
@@ -337,82 +327,12 @@
             return result;
         }
 
-        async function setupBluetoothCharacteristic(device) {
-            const server = await device.gatt.connect();
-            bluetoothCharacteristic = null;
-
-            for (const uuid of printerServices) {
-                try {
-                    const service = await server.getPrimaryService(uuid);
-                    const chars = await service.getCharacteristics();
-                    const writable = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
-                    if (writable) {
-                        bluetoothCharacteristic = writable;
-                        break;
-                    }
-                } catch (_) {
-                    // Lanjut cek UUID berikutnya
-                }
-            }
-
-            if (!bluetoothCharacteristic) {
-                const services = await server.getPrimaryServices();
-                for (const service of services) {
-                    const chars = await service.getCharacteristics();
-                    const writable = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
-                    if (writable) {
-                        bluetoothCharacteristic = writable;
-                        break;
-                    }
-                }
-            }
-
-            if (!bluetoothCharacteristic) {
-                throw new Error('Characteristic cetak tidak ditemukan pada printer ini.');
-            }
-
-            bluetoothDevice = device;
-            const text = document.getElementById('bt-text');
-            const btnPrint = document.getElementById('btn-print-bt');
-
-            if (text) text.textContent = `Terhubung: ${device.name || 'Printer'}`;
-            if (btnPrint) {
-                btnPrint.classList.remove('hidden');
-                btnPrint.disabled = false;
-            }
-            setStatus(`Siap cetak ke ${device.name || 'Printer Bluetooth'}.`, 'success');
-
-            device.addEventListener('gattserverdisconnected', () => {
-                bluetoothCharacteristic = null;
-                if (btnPrint) btnPrint.disabled = true;
-                if (text) text.textContent = 'Hubungkan Printer Bluetooth';
-                setStatus('Koneksi printer Bluetooth terputus.', 'error');
-            });
-        }
-
-        // Otomatis sambung ulang ke printer yang pernah dihubungkan
-        async function autoReconnectBluetooth() {
-            if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return;
-            const savedId = localStorage.getItem(BT_STORAGE_KEY);
-            if (!savedId) return;
-
-            try {
-                const devices = await navigator.bluetooth.getDevices();
-                const savedDevice = devices.find(d => d.id === savedId);
-                if (savedDevice) {
-                    setStatus('Menyambung ulang ke printer terakhir...', 'info');
-                    await setupBluetoothCharacteristic(savedDevice);
-                }
-            } catch (err) {
-                console.warn('Auto-reconnect gagal:', err);
-            }
-        }
-
         // Opsi Bluetooth Langsung (Web Bluetooth API)
         async function connectBluetooth() {
             const btn = document.getElementById('btn-bluetooth');
             const spinner = document.getElementById('bt-spinner');
             const text = document.getElementById('bt-text');
+            const btnPrint = document.getElementById('btn-print-bt');
 
             if (!navigator.bluetooth) {
                 setStatus('Browser tidak mendukung Web Bluetooth. Gunakan Chrome/Edge terbaru.', 'error');
@@ -425,14 +345,66 @@
                 text.textContent = 'Mencari printer...';
                 setStatus('Pilih printer Bluetooth kamu pada popup browser.', 'info');
 
-                const device = await navigator.bluetooth.requestDevice({
+                // Service UUID umum printer thermal Bluetooth (ESC/POS)
+                const printerServices = [
+                    '000018f0-0000-1000-8000-00805f9b34fb',
+                    '0000ff00-0000-1000-8000-00805f9b34fb',
+                    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+                    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+                ];
+
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
                     acceptAllDevices: true,
                     optionalServices: printerServices
                 });
 
                 text.textContent = 'Menghubungkan...';
-                localStorage.setItem(BT_STORAGE_KEY, device.id);
-                await setupBluetoothCharacteristic(device);
+                const server = await bluetoothDevice.gatt.connect();
+
+                // Cari characteristic yang bisa di-write secara otomatis
+                bluetoothCharacteristic = null;
+                for (const uuid of printerServices) {
+                    try {
+                        const service = await server.getPrimaryService(uuid);
+                        const chars = await service.getCharacteristics();
+                        const writable = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+                        if (writable) {
+                            bluetoothCharacteristic = writable;
+                            break;
+                        }
+                    } catch (_) {
+                        // Lanjut cek UUID berikutnya
+                    }
+                }
+
+                if (!bluetoothCharacteristic) {
+                    // Fallback: scan semua primary services yang diizinkan
+                    const services = await server.getPrimaryServices();
+                    for (const service of services) {
+                        const chars = await service.getCharacteristics();
+                        const writable = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+                        if (writable) {
+                            bluetoothCharacteristic = writable;
+                            break;
+                        }
+                    }
+                }
+
+                if (!bluetoothCharacteristic) {
+                    throw new Error('Characteristic cetak tidak ditemukan pada printer ini.');
+                }
+
+                text.textContent = `Terhubung: ${bluetoothDevice.name || 'Printer'}`;
+                btnPrint.classList.remove('hidden');
+                btnPrint.disabled = false;
+                setStatus(`Berhasil terhubung ke ${bluetoothDevice.name || 'Printer Bluetooth'}.`, 'success');
+
+                bluetoothDevice.addEventListener('gattserverdisconnected', () => {
+                    bluetoothCharacteristic = null;
+                    btnPrint.disabled = true;
+                    text.textContent = 'Hubungkan Printer Bluetooth';
+                    setStatus('Koneksi printer Bluetooth terputus.', 'error');
+                });
             } catch (err) {
                 console.error(err);
                 text.textContent = 'Hubungkan Printer Bluetooth';
@@ -455,7 +427,7 @@
 
             try {
                 const data = buildEscPosBytes();
-                const chunkSize = 100;
+                const chunkSize = 100; // Kirim per potongan kecil agar buffer printer thermal tidak penuh
 
                 setStatus('Mencetak struk via Bluetooth...', 'info');
                 for (let i = 0; i < data.length; i += chunkSize) {
