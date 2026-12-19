@@ -10,16 +10,15 @@ return new class extends Migration {
      */
     public function up(): void
     {
-        Schema::table('pengeluaran_kas', function (Blueprint $table) {
-            // Hanya buat kolom jika belum ada
-            if (!Schema::hasColumn('pengeluaran_kas', 'tenant_id')) {
-                $table->unsignedBigInteger('tenant_id')->nullable()->after('id');
-            }
-
-            // Tambahkan Foreign Key
-            $table->foreign('tenant_id')->references('id_tenant')->on('tenants')->onDelete('cascade');
-        });
+        if (Schema::hasTable('pengeluaran_kas')) {
+            Schema::table('pengeluaran_kas', function (Blueprint $table) {
+                if (!Schema::hasColumn('pengeluaran_kas', 'tenant_id')) {
+                    $table->unsignedBigInteger('tenant_id')->nullable()->after('id');
+                }
+            });
+        }
     }
+
 
     public function down(): void
     {

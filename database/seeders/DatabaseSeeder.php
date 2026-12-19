@@ -36,9 +36,9 @@ class DatabaseSeeder extends Seeder
         );
         $this->command->info("✅ Developer: prasetiya");
 
-        ==========================================
-        2. TAMBAH CABANG GUDANG UNTUK SEMUA TENANT
-        ==========================================
+        // ==========================================
+        // 2. TAMBAH CABANG GUDANG UNTUK SEMUA TENANT
+        // ==========================================
         $tenants = Tenant::all();
 
         if ($tenants->isEmpty()) {

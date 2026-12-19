@@ -36,7 +36,7 @@ class DataDefaultSeeder extends Seeder
             ['PDAM', 'Pengeluaran PDAM'],
             ['Listrik', 'Pengeluaran Listrik'],
             ['Internet', 'Pengeluaran Internet'],
-            ['Oper Saldo', 'Transfer ke cabang lain'],
+            // ['Oper Saldo', 'Transfer ke cabang lain'],
             ['Sampah', '-'],
             ['Di tarik', '-'],
             ['Sumbangan', '-'],

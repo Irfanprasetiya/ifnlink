@@ -5,10 +5,13 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Migrations\Migration;
 
 return new class extends Migration {
-    public function up()
+    public function up(): void
     {
-        Schema::rename('pengeluaran', 'pengeluaran_kas');
+        if (Schema::hasTable('pengeluaran') && !Schema::hasTable('pengeluaran_kas')) {
+            Schema::rename('pengeluaran', 'pengeluaran_kas');
+        }
     }
+
 
     public function down()
     {

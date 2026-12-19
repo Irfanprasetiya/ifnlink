@@ -247,7 +247,7 @@
                 error: 'bg-rose-50 text-rose-700 border-rose-200',
             };
             box.className =
-            `px-3 py-2 rounded-lg text-xs font-medium text-center border ${styles[type] || styles.info}`;
+                `px-3 py-2 rounded-lg text-xs font-medium text-center border ${styles[type] || styles.info}`;
             box.textContent = message;
             box.classList.remove('hidden');
         }
@@ -328,4 +328,156 @@
         }
 
         // Opsi Bluetooth Langsung (Web Bluetooth API)
-        async function connectBluetooth()
+        async function connectBluetooth() {
+            const btn = document.getElementById('btn-bluetooth');
+            const spinner = document.getElementById('bt-spinner');
+            const text = document.getElementById('bt-text');
+            const btnPrint = document.getElementById('btn-print-bt');
+
+            if (!navigator.bluetooth) {
+                setStatus('Browser tidak mendukung Web Bluetooth. Gunakan Chrome/Edge terbaru.', 'error');
+                return;
+            }
+
+            try {
+                btn.disabled = true;
+                spinner.classList.remove('hidden');
+                text.textContent = 'Mencari printer...';
+                setStatus('Pilih printer Bluetooth kamu pada popup browser.', 'info');
+
+                // Service UUID umum printer thermal Bluetooth (ESC/POS)
+                const printerServices = [
+                    '000018f0-0000-1000-8000-00805f9b34fb',
+                    '0000ff00-0000-1000-8000-00805f9b34fb',
+                    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+                    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+                ];
+
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    acceptAllDevices: true,
+                    optionalServices: printerServices
+                });
+
+                text.textContent = 'Menghubungkan...';
+                const server = await bluetoothDevice.gatt.connect();
+
+                // Cari characteristic yang bisa di-write secara otomatis
+                bluetoothCharacteristic = null;
+                for (const uuid of printerServices) {
+                    try {
+                        const service = await server.getPrimaryService(uuid);
+                        const chars = await service.getCharacteristics();
+                        const writable = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+                        if (writable) {
+                            bluetoothCharacteristic = writable;
+                            break;
+                        }
+                    } catch (_) {
+                        // Lanjut cek UUID berikutnya
+                    }
+                }
+
+                if (!bluetoothCharacteristic) {
+                    // Fallback: scan semua primary services yang diizinkan
+                    const services = await server.getPrimaryServices();
+                    for (const service of services) {
+                        const chars = await service.getCharacteristics();
+                        const writable = chars.find(c => c.properties.write || c.properties.writeWithoutResponse);
+                        if (writable) {
+                            bluetoothCharacteristic = writable;
+                            break;
+                        }
+                    }
+                }
+
+                if (!bluetoothCharacteristic) {
+                    throw new Error('Characteristic cetak tidak ditemukan pada printer ini.');
+                }
+
+                text.textContent = `Terhubung: ${bluetoothDevice.name || 'Printer'}`;
+                btnPrint.classList.remove('hidden');
+                btnPrint.disabled = false;
+                setStatus(`Berhasil terhubung ke ${bluetoothDevice.name || 'Printer Bluetooth'}.`, 'success');
+
+                bluetoothDevice.addEventListener('gattserverdisconnected', () => {
+                    bluetoothCharacteristic = null;
+                    btnPrint.disabled = true;
+                    text.textContent = 'Hubungkan Printer Bluetooth';
+                    setStatus('Koneksi printer Bluetooth terputus.', 'error');
+                });
+            } catch (err) {
+                console.error(err);
+                text.textContent = 'Hubungkan Printer Bluetooth';
+                if (err.name === 'NotFoundError') {
+                    setStatus('Pemilihan printer dibatalkan.', 'info');
+                } else {
+                    setStatus(`Gagal terhubung: ${err.message}`, 'error');
+                }
+            } finally {
+                btn.disabled = false;
+                spinner.classList.add('hidden');
+            }
+        }
+
+        async function printBluetooth() {
+            if (!bluetoothCharacteristic) {
+                setStatus('Printer belum terhubung. Klik "Hubungkan Printer Bluetooth" dulu.', 'error');
+                return;
+            }
+
+            try {
+                const data = buildEscPosBytes();
+                const chunkSize = 100; // Kirim per potongan kecil agar buffer printer thermal tidak penuh
+
+                setStatus('Mencetak struk via Bluetooth...', 'info');
+                for (let i = 0; i < data.length; i += chunkSize) {
+                    const chunk = data.slice(i, i + chunkSize);
+                    if (bluetoothCharacteristic.properties.writeWithoutResponse) {
+                        await bluetoothCharacteristic.writeValueWithoutResponse(chunk);
+                    } else {
+                        await bluetoothCharacteristic.writeValue(chunk);
+                    }
+                    await new Promise(r => setTimeout(r, 30));
+                }
+
+                setStatus('Struk berhasil dicetak via Bluetooth!', 'success');
+            } catch (err) {
+                console.error(err);
+                setStatus(`Gagal mencetak: ${err.message}`, 'error');
+            }
+        }
+
+        // Opsi Web Serial (USB / Bluetooth COM Port di PC/Laptop)
+        async function printSerial() {
+            if (!('serial' in navigator)) {
+                setStatus('Browser tidak mendukung Web Serial.', 'error');
+                return;
+            }
+
+            try {
+                setStatus('Pilih port serial printer...', 'info');
+                const port = await navigator.serial.requestPort();
+                await port.open({
+                    baudRate: 9600
+                });
+
+                const writer = port.writable.getWriter();
+                const data = buildEscPosBytes();
+                await writer.write(data);
+                writer.releaseLock();
+                await port.close();
+
+                setStatus('Struk berhasil dicetak via USB/Serial!', 'success');
+            } catch (err) {
+                console.error(err);
+                if (err.name === 'NotFoundError') {
+                    setStatus('Pemilihan port dibatalkan.', 'info');
+                } else {
+                    setStatus(`Gagal cetak serial: ${err.message}`, 'error');
+                }
+            }
+        }
+    </script>
+</body>
+
+</html>

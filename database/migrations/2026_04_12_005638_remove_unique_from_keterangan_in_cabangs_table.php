@@ -10,11 +10,13 @@ return new class extends Migration {
      */
     public function up(): void
     {
-        Schema::table('cabangs', function (Blueprint $table) {
-            // Menghapus index unique dari kolom keterangan
-            $table->dropUnique(['keterangan']);
-        });
+        if (Schema::hasIndex('cabangs', 'cabangs_keterangan_unique')) {
+            Schema::table('cabangs', function (Blueprint $table) {
+                $table->dropUnique('cabangs_keterangan_unique');
+            });
+        }
     }
+
 
     /**
      * Reverse the migrations.
