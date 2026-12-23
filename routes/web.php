@@ -449,7 +449,7 @@ Route::middleware('auth')->group(function () {
         ->middleware('throttle:5,1')
         ->name('otp.verify');
     Route::post('/verify-otp/resend', [OtpVerificationController::class, 'resend'])
-        ->middleware('throttle:3,1')
+        ->middleware('throttle:1,1')
         ->name('otp.resend');
 });
 
