@@ -16,7 +16,7 @@ jobs:
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: lucky.jagoanhosting.id
-          port: 22
+          port: 45022
           username: omzetlym
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
