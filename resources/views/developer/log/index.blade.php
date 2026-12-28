@@ -22,7 +22,7 @@
         ];
     @endphp
 
-    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 min-h-screen">
+    <div class="relative w-full space-y-3">
 
         {{-- Header --}}
         <div
@@ -33,7 +33,8 @@
                 </h1>
                 <p class="text-sm text-slate-500 mt-1 tabular-nums">
                     Riwayat audit tindakan sistem dan developer &bull;
-                    <span class="font-bold text-slate-700">{{ number_format($logs->total(), 0, ',', '.') }}</span> aktivitas tercatat
+                    <span class="font-bold text-slate-700">{{ number_format($logs->total(), 0, ',', '.') }}</span> aktivitas
+                    tercatat
                 </p>
             </div>
 

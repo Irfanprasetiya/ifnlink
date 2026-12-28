@@ -33,7 +33,8 @@
         $maxUsers = $tenant->max_user ?? ($isFreePlan ? 3 : 10);
     @endphp
 
-    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 min-h-screen">
+<div class="w-full space-y-3">
+
         <!-- Header + Quick Action -->
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6 sm:mb-8">
             <div>

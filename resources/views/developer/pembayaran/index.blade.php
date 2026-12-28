@@ -12,7 +12,7 @@
             request()->filled('end_date');
     @endphp
 
-    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 min-h-screen">
+    <div class="relative w-full space-y-3">
 
         {{-- Header --}}
         <div
@@ -44,7 +44,8 @@
                     {{ $hasActiveFilter ? 'Lunas (Terfilter)' : 'Total Pemasukan' }}
                 </p>
                 <p class="text-lg sm:text-xl font-black text-emerald-400 mt-1 tabular-nums">
-                    Rp {{ number_format($hasActiveFilter ? $stats['filtered_revenue'] : $stats['total_revenue'], 0, ',', '.') }}
+                    Rp
+                    {{ number_format($hasActiveFilter ? $stats['filtered_revenue'] : $stats['total_revenue'], 0, ',', '.') }}
                 </p>
                 <p class="text-[11px] text-slate-400 mt-1">
                     Dari {{ number_format($stats['success'], 0, ',', '.') }} transaksi lunas
@@ -334,7 +335,8 @@
                             <tr>
                                 <td colspan="9" class="text-center py-14 text-slate-400">
                                     <p class="font-bold text-slate-600">Tidak ada data pembayaran</p>
-                                    <p class="text-xs mt-1">Coba ubah kata kunci pencarian atau reset filter yang aktif.</p>
+                                    <p class="text-xs mt-1">Coba ubah kata kunci pencarian atau reset filter yang aktif.
+                                    </p>
                                 </td>
                             </tr>
                         @endforelse

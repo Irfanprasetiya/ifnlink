@@ -9,7 +9,7 @@
         $hasActiveFilter = request()->anyFilled(['search', 'plan', 'date_from', 'date_to', 'status', 'tab']);
     @endphp
 
-    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 min-h-screen">
+    <div class="relative w-full space-y-3">
 
         {{-- Page Header --}}
         <div
@@ -186,7 +186,8 @@
                 <table class="min-w-full divide-y divide-slate-200 whitespace-nowrap">
                     <thead class="bg-slate-50/80">
                         <tr>
-                            <th class="py-3.5 pl-5 pr-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
+                            <th
+                                class="py-3.5 pl-5 pr-3 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
                                 Toko &amp; ID
                             </th>
                             <th
@@ -229,7 +230,8 @@
                                                 \Carbon\Carbon::parse($tenant->tanggal_berakhir)->endOfDay(),
                                             )));
                             @endphp
-                            <tr class="hover:bg-slate-50/80 transition-colors {{ $tenant->trashed() ? 'bg-slate-50/50 opacity-75' : '' }}">
+                            <tr
+                                class="hover:bg-slate-50/80 transition-colors {{ $tenant->trashed() ? 'bg-slate-50/50 opacity-75' : '' }}">
                                 {{-- Toko --}}
                                 <td class="py-4 pl-5 pr-3">
                                     <div class="flex items-center gap-3">
@@ -244,7 +246,8 @@
                                                 class="font-bold text-slate-900 hover:text-indigo-600 transition-colors block truncate max-w-[180px] sm:max-w-[220px]">
                                                 {{ $tenant->nama_toko }}
                                             </a>
-                                            <p class="text-[11px] text-slate-400 font-mono truncate max-w-[180px] sm:max-w-[220px]">
+                                            <p
+                                                class="text-[11px] text-slate-400 font-mono truncate max-w-[180px] sm:max-w-[220px]">
                                                 {{ $tenant->id_tenant }} &bull; {{ $tenant->email }}
                                             </p>
                                         </div>
@@ -271,8 +274,10 @@
                                     @endif
 
                                     @if ($tenant->tanggal_berakhir)
-                                        <p class="text-[11px] mt-1 {{ $isTenantExpired ? 'text-rose-600 font-semibold' : 'text-slate-400' }}">
-                                            s/d {{ \Carbon\Carbon::parse($tenant->tanggal_berakhir)->locale('id')->translatedFormat('d M Y') }}
+                                        <p
+                                            class="text-[11px] mt-1 {{ $isTenantExpired ? 'text-rose-600 font-semibold' : 'text-slate-400' }}">
+                                            s/d
+                                            {{ \Carbon\Carbon::parse($tenant->tanggal_berakhir)->locale('id')->translatedFormat('d M Y') }}
                                         </p>
                                     @endif
                                 </td>
@@ -383,10 +388,8 @@
                                             </button>
 
                                             {{-- Soft Delete --}}
-                                            <button type="button"
-                                                data-id="{{ $tenant->id_tenant }}"
-                                                data-name="{{ $tenant->nama_toko }}"
-                                                onclick="confirmDelete(this)"
+                                            <button type="button" data-id="{{ $tenant->id_tenant }}"
+                                                data-name="{{ $tenant->nama_toko }}" onclick="confirmDelete(this)"
                                                 class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                                 title="Nonaktifkan">
                                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
@@ -413,10 +416,8 @@
                                             </form>
 
                                             {{-- Force Delete --}}
-                                            <button type="button"
-                                                data-id="{{ $tenant->id_tenant }}"
-                                                data-name="{{ $tenant->nama_toko }}"
-                                                onclick="confirmForceDelete(this)"
+                                            <button type="button" data-id="{{ $tenant->id_tenant }}"
+                                                data-name="{{ $tenant->nama_toko }}" onclick="confirmForceDelete(this)"
                                                 class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                                                 title="Hapus Permanen">
                                                 <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24"
@@ -464,13 +465,15 @@
     {{-- Modals Edit Status (Di luar tabel agar valid secara HTML) --}}
     @foreach ($tenants as $tenant)
         @if (!$tenant->trashed())
-            <div id="status-modal-{{ $tenant->id_tenant }}" class="app-modal fixed inset-0 z-50 hidden" aria-modal="true">
+            <div id="status-modal-{{ $tenant->id_tenant }}" class="app-modal fixed inset-0 z-50 hidden"
+                aria-modal="true">
                 <div class="flex min-h-full items-center justify-center p-4">
                     <div class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
                         onclick="closeModal('status-modal-{{ $tenant->id_tenant }}')"></div>
                     <div class="relative bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
                         <h3 class="text-lg font-extrabold text-slate-900">Ubah Langganan</h3>
-                        <p class="text-xs text-slate-500 mt-0.5 mb-5">{{ $tenant->nama_toko }} ({{ $tenant->id_tenant }})</p>
+                        <p class="text-xs text-slate-500 mt-0.5 mb-5">{{ $tenant->nama_toko }} ({{ $tenant->id_tenant }})
+                        </p>
 
                         <form action="{{ route('developer.pelanggan.status', $tenant->id_tenant) }}" method="POST"
                             class="space-y-4">
@@ -500,10 +503,12 @@
                                     <option value="trial" {{ $tenant->status_langganan === 'trial' ? 'selected' : '' }}>
                                         Trial
                                     </option>
-                                    <option value="pending" {{ $tenant->status_langganan === 'pending' ? 'selected' : '' }}>
+                                    <option value="pending"
+                                        {{ $tenant->status_langganan === 'pending' ? 'selected' : '' }}>
                                         Pending
                                     </option>
-                                    <option value="expired" {{ $tenant->status_langganan === 'expired' ? 'selected' : '' }}>
+                                    <option value="expired"
+                                        {{ $tenant->status_langganan === 'expired' ? 'selected' : '' }}>
                                         Expired
                                     </option>
                                     <option value="suspended"
@@ -521,8 +526,7 @@
                             </div>
 
                             <div class="flex justify-end gap-2 pt-2">
-                                <button type="button"
-                                    onclick="closeModal('status-modal-{{ $tenant->id_tenant }}')"
+                                <button type="button" onclick="closeModal('status-modal-{{ $tenant->id_tenant }}')"
                                     class="px-4 py-2 text-sm font-bold border border-slate-300 text-slate-700 rounded-xl hover:bg-slate-50 transition">
                                     Batal
                                 </button>

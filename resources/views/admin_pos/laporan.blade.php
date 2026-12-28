@@ -23,7 +23,7 @@
             : '-';
     @endphp
 
-    <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-4">
+    <div class="w-full space-y-3">
 
         @if (session('success'))
             <div

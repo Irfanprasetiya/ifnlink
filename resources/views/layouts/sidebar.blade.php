@@ -32,7 +32,7 @@
                     <x-sidebar-menu label="Daftar Retur" route="admin.retur.index" icon="retur" active="admin.retur*"
                         :locked="$isLocked" />
                     <x-sidebar-menu-dropdown label="Laporan Transaksi" icon="laporan-transaksi" :locked="$isLocked">
-                        <x-sidebar-menu label="Laporan Saldo" route="laporan-bank.admin.index" active="laporan-bank*"
+                        <x-sidebar-menu label="Laporan Agen" route="laporan-bank.admin.index" active="laporan-bank*"
                             :locked="$isLocked" />
                         <x-sidebar-menu label="Laporan POS" route="admin.pos.laporan" active="admin.pos.laporan*"
                             :locked="$isLocked" />

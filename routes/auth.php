@@ -25,7 +25,7 @@ Route::middleware(['guest.redirect', 'prevent-back'])->group(function () {
     Route::post('login', [AuthenticatedSessionController::class, 'store'])
         ->middleware('throttle:10,1');
 
-    // Lupa & Reset Password
+    // Lupa & Reset Password 
     Route::get('forgot-password', [PasswordResetLinkController::class, 'create'])
         ->name('password.request');
     Route::post('forgot-password', [PasswordResetLinkController::class, 'store'])

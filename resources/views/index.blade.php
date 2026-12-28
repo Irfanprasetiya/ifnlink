@@ -8,13 +8,45 @@
     <meta name="description"
         content="Aplikasi pembukuan khusus agen BRILink, konter pulsa, dan PPOB. Catat mutasi rekening, hitung laba bersih otomatis, dan pantau kas cabang dari HP." />
     <meta name="google-site-verification" content="BEdzi2zW-7tUjaCJNDfToBYMbPc2lxiUWRskPdnmXQc" />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://omzetly.id/" />
 
-    <link rel="icon" href="{{ asset('assets/images/logo/omzetly.png') }}" type="image/png">
-    <link rel="manifest" href="{{ asset('assets/images/omzetly.png') }}" />
+    <!-- Open Graph (WhatsApp / LinkedIn / Facebook) -->
+    <meta property="og:locale" content="id_ID" />
+    <meta property="og:site_name" content="Omzetly.id" />
+    <meta property="og:title" content="Omzetly.id — Aplikasi Pembukuan Agen BRILink &amp; PPOB" />
+    <meta property="og:description"
+        content="Platform pencatatan transaksi dan laporan laba rugi real-time untuk agen BRILink, konter pulsa, dan PPOB." />
+    <meta property="og:url" content="https://omzetly.id/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="{{ asset('assets/images/dashAdmin.png') }}" />
+
+    <!-- Twitter / X Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Omzetly.id — Aplikasi Pembukuan Agen BRILink &amp; PPOB" />
+    <meta name="twitter:description"
+        content="Catat mutasi rekening, hitung laba bersih otomatis, dan pantau kas cabang dari HP." />
+    <meta name="twitter:image" content="{{ asset('assets/images/dashAdmin.png') }}" />
+
+    <link rel="icon" href="{{ asset('assets/images/logo/omzetly.png') }}" type="image/png" />
+    <link rel="apple-touch-icon" href="{{ asset('assets/images/logo/omzetly.png') }}" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap"
         rel="stylesheet" />
+
+    <script type="application/ld+json">
+    {
+      "@@context": "https://schema.org",
+      "@@type": "SoftwareApplication",
+      "name": "Omzetly.id",
+      "url": "https://omzetly.id/",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web",
+      "description": "Aplikasi pembukuan SaaS untuk pencatatan transaksi, mutasi rekening, dan laporan laba rugi agen BRILink, konter pulsa, dan PPOB."
+    }
+    </script>
+
 
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -190,7 +222,8 @@
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16">
                     </path>
                 </svg>
-                <svg id="icon-close" class="w-6 h-6 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg id="icon-close" class="w-6 h-6 hidden" fill="none" stroke="currentColor"
+                    viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12">
                     </path>
                 </svg>
@@ -201,7 +234,8 @@
         <div id="mobileMenu"
             class="absolute inset-x-4 top-full mt-2 hidden rounded-2xl border border-slate-200 bg-white shadow-lg md:hidden sm:inset-x-6">
             <div class="flex flex-col gap-2 px-5 py-5 text-base font-semibold">
-                <a href="#beranda" class="rounded-xl px-4 py-3 text-slate-700 transition hover:bg-slate-50">Beranda</a>
+                <a href="#beranda"
+                    class="rounded-xl px-4 py-3 text-slate-700 transition hover:bg-slate-50">Beranda</a>
                 <a href="#tampilan" class="rounded-xl px-4 py-3 text-slate-700 transition hover:bg-slate-50">Tampilan
                     Aplikasi</a>
                 <a href="#fitur" class="rounded-xl px-4 py-3 text-slate-700 transition hover:bg-slate-50">Fitur</a>

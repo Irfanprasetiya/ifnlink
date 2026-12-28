@@ -1,6 +1,7 @@
 <?php
 
-namespace App\View\Components\icons;
+namespace App\View\Components\Icons;
+
 
 use Closure;
 use Illuminate\Contracts\View\View;

@@ -9,8 +9,7 @@
 @section('title', 'Masukan & Bantuan')
 
 @section('container')
-    <div x-data="{ mobileTab: '{{ $defaultMobileTab }}' }"
-        class="{{ $isAdminLayout ? 'mx-auto max-w-6xl px-4 py-6 sm:px-6' : 'w-full pb-24' }} space-y-4">
+    <div x-data="{ mobileTab: '{{ $defaultMobileTab }}' }" class="w-full {{ $isAdminLayout ? '' : 'pb-24' }} space-y-3">
 
         {{-- Alert Notifikasi --}}
         @if (session('success'))

@@ -21,7 +21,7 @@
         };
     @endphp
 
-    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 min-h-screen">
+    <div class="relative w-full space-y-3">
         <div class="max-w-3xl mx-auto space-y-6">
 
             {{-- Navigasi Kembali --}}

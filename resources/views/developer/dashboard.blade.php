@@ -3,7 +3,8 @@
 @section('title', 'Developer Dashboard | Omzetly.id')
 
 @section('container')
-    <div class="relative w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 overflow-x-hidden space-y-6 min-h-screen">
+    <div class="relative w-full space-y-3">
+
 
         {{-- Ornamen Background --}}
         <div
@@ -121,8 +122,7 @@
                             {{ $stats['pending_agen'] }} Pending
                         </span>
                     @endif
-                    <span
-                        class="px-2 py-0.5 bg-rose-50 text-rose-700 text-[10px] font-bold rounded border border-rose-100">
+                    <span class="px-2 py-0.5 bg-rose-50 text-rose-700 text-[10px] font-bold rounded border border-rose-100">
                         {{ $stats['expired_agen'] ?? 0 }} Expired
                     </span>
                 </div>
@@ -144,7 +144,8 @@
                         Rp {{ number_format($stats['omzet_global'] ?? 0, 0, ',', '.') }}
                     </p>
                 </div>
-                <p class="text-[11px] font-semibold text-emerald-700 mt-4 bg-emerald-50 inline-block px-2.5 py-1 rounded w-max">
+                <p
+                    class="text-[11px] font-semibold text-emerald-700 mt-4 bg-emerald-50 inline-block px-2.5 py-1 rounded w-max">
                     Akumulasi admin bank (bulan ini)
                 </p>
             </div>
@@ -166,7 +167,8 @@
                         <span class="text-sm font-bold text-slate-400">trx</span>
                     </p>
                 </div>
-                <p class="text-[11px] font-semibold text-violet-700 mt-4 bg-violet-50 inline-block px-2.5 py-1 rounded w-max">
+                <p
+                    class="text-[11px] font-semibold text-violet-700 mt-4 bg-violet-50 inline-block px-2.5 py-1 rounded w-max">
                     Transaksi agen bulan ini
                 </p>
             </div>
@@ -210,7 +212,8 @@
                 class="bg-white rounded-xl p-4 border border-slate-200 shadow-sm flex items-center justify-between border-l-4 border-l-blue-500">
                 <div>
                     <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Agen Baru Bulan Ini</p>
-                    <p class="text-xl font-bold text-blue-600 mt-0.5 tabular-nums">+{{ $stats['new_this_month'] ?? 0 }}</p>
+                    <p class="text-xl font-bold text-blue-600 mt-0.5 tabular-nums">+{{ $stats['new_this_month'] ?? 0 }}
+                    </p>
                 </div>
             </div>
 

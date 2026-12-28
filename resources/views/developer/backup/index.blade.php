@@ -3,7 +3,7 @@
 @section('title', 'Backup & Restore Database | Omzetly.id')
 
 @section('container')
-    <div class="w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 min-h-screen">
+    <div class="relative w-full space-y-3">
 
         {{-- Header --}}
         <div
@@ -92,11 +92,14 @@
                         </div>
                     </div>
 
-                    <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-600 space-y-1.5 mb-5">
+                    <div
+                        class="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 text-xs text-slate-600 space-y-1.5 mb-5">
                         <p class="font-bold text-slate-700">Catatan Cadangan:</p>
                         <ul class="list-disc list-inside space-y-1 text-slate-500">
-                            <li>File otomatis tersimpan di arsip server (<code class="font-mono">storage/app/backups</code>).</li>
-                            <li>Tabel <code class="font-mono">activity_logs</code> dilewati agar ukuran file tetap ringkas.</li>
+                            <li>File otomatis tersimpan di arsip server (<code
+                                    class="font-mono">storage/app/backups</code>).</li>
+                            <li>Tabel <code class="font-mono">activity_logs</code> dilewati agar ukuran file tetap ringkas.
+                            </li>
                             <li>Disarankan melakukan backup rutin sebelum pembaruan sistem.</li>
                         </ul>
                     </div>
@@ -168,7 +171,8 @@
                     <h2 class="text-base font-extrabold text-slate-900">Arsip File Backup</h2>
                     <p class="text-xs text-slate-500">Daftar file SQL yang tersimpan di penyimpanan server</p>
                 </div>
-                <span class="text-xs font-bold text-slate-600 bg-white px-3 py-1 rounded-lg border border-slate-200 tabular-nums">
+                <span
+                    class="text-xs font-bold text-slate-600 bg-white px-3 py-1 rounded-lg border border-slate-200 tabular-nums">
                     {{ $backups->count() }} File
                 </span>
             </div>
@@ -192,7 +196,8 @@
                                         {{ $backup['filename'] }}
                                     </p>
                                     <p class="text-xs text-slate-500 mt-0.5 tabular-nums">
-                                        {{ $backup['date'] }} WIB &bull; <span class="font-semibold">{{ $backup['size'] }}</span>
+                                        {{ $backup['date'] }} WIB &bull; <span
+                                            class="font-semibold">{{ $backup['size'] }}</span>
                                     </p>
                                 </div>
                             </div>

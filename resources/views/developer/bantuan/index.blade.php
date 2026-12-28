@@ -3,7 +3,7 @@
 @section('title', 'Masukan & Bantuan Pelanggan')
 
 @section('container')
-    <div class="p-4 sm:p-6 space-y-5" x-data="{
+    <div class="w-full space-y-3" x-data="{
         replyModalOpen: false,
         detailModalOpen: false,
         selectedTicket: null,
@@ -17,7 +17,7 @@
         }
     }">
         {{-- Header Halaman --}}
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div>
                 <h1 class="text-xl sm:text-2xl font-bold text-gray-900">Masukan &amp; Bantuan Pelanggan</h1>
                 <p class="mt-0.5 text-sm text-gray-500">
@@ -28,14 +28,16 @@
 
         {{-- Alert Notifikasi --}}
         @if (session('success'))
-            <div class="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <div
+                class="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                 <span class="material-symbols-outlined text-[20px] text-emerald-600 shrink-0">check_circle</span>
                 <span class="font-medium">{{ session('success') }}</span>
             </div>
         @endif
 
         @if (session('error'))
-            <div class="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            <div
+                class="flex items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
                 <span class="material-symbols-outlined text-[20px] text-rose-600 shrink-0">error</span>
                 <span class="font-medium">{{ session('error') }}</span>
             </div>
@@ -52,20 +54,20 @@
         @endif
 
         {{-- Ringkasan Statistik --}}
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div class="rounded-xl border border-gray-200 bg-white p-4">
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="rounded-xl border border-gray-200 bg-white p-3.5">
                 <p class="text-xs font-medium text-gray-500">Total Tiket</p>
                 <p class="mt-1 text-2xl font-bold text-gray-900">{{ $stats['total'] }}</p>
             </div>
-            <div class="rounded-xl border border-gray-200 bg-white p-4">
+            <div class="rounded-xl border border-gray-200 bg-white p-3.5">
                 <p class="text-xs font-medium text-gray-500">Menunggu</p>
                 <p class="mt-1 text-2xl font-bold text-amber-600">{{ $stats['menunggu'] }}</p>
             </div>
-            <div class="rounded-xl border border-gray-200 bg-white p-4">
+            <div class="rounded-xl border border-gray-200 bg-white p-3.5">
                 <p class="text-xs font-medium text-gray-500">Diproses</p>
                 <p class="mt-1 text-2xl font-bold text-[#1d62fb]">{{ $stats['diproses'] }}</p>
             </div>
-            <div class="rounded-xl border border-gray-200 bg-white p-4">
+            <div class="rounded-xl border border-gray-200 bg-white p-3.5">
                 <p class="text-xs font-medium text-gray-500">Selesai</p>
                 <p class="mt-1 text-2xl font-bold text-emerald-600">{{ $stats['selesai'] }}</p>
             </div>
@@ -74,9 +76,9 @@
         {{-- Card Utama: Filter & Daftar Tiket --}}
         <div class="rounded-xl border border-gray-200 bg-white overflow-hidden">
             {{-- Filter Bar --}}
-            <div class="p-4 border-b border-gray-200 bg-gray-50/60">
+            <div class="p-3 border-b border-gray-200 bg-gray-50/60">
                 <form method="GET" action="{{ route('developer.bantuan.index') }}"
-                    class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                     <div class="relative">
                         <input type="text" name="q" value="{{ request('q') }}"
                             placeholder="Cari judul atau isi laporan..."
@@ -97,10 +99,14 @@
                     <select name="kategori"
                         class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700 focus:border-[#1d62fb] focus:ring-2 focus:ring-[#1d62fb]/20">
                         <option value="">Semua Kategori</option>
-                        <option value="bug" {{ request('kategori') === 'bug' ? 'selected' : '' }}>Bug / Error Sistem</option>
-                        <option value="selisih_data" {{ request('kategori') === 'selisih_data' ? 'selected' : '' }}>Selisih Saldo / Transaksi</option>
-                        <option value="request_fitur" {{ request('kategori') === 'request_fitur' ? 'selected' : '' }}>Request Menu / Fitur</option>
-                        <option value="lainnya" {{ request('kategori') === 'lainnya' ? 'selected' : '' }}>Pertanyaan / Lainnya</option>
+                        <option value="bug" {{ request('kategori') === 'bug' ? 'selected' : '' }}>Bug / Error Sistem
+                        </option>
+                        <option value="selisih_data" {{ request('kategori') === 'selisih_data' ? 'selected' : '' }}>Selisih
+                            Saldo / Transaksi</option>
+                        <option value="request_fitur" {{ request('kategori') === 'request_fitur' ? 'selected' : '' }}>
+                            Request Menu / Fitur</option>
+                        <option value="lainnya" {{ request('kategori') === 'lainnya' ? 'selected' : '' }}>Pertanyaan /
+                            Lainnya</option>
                     </select>
 
                     <select name="status"
@@ -131,12 +137,12 @@
                 <table class="w-full text-left text-sm text-gray-600">
                     <thead class="bg-gray-50 border-b border-gray-200 text-xs font-semibold uppercase text-gray-600">
                         <tr>
-                            <th class="px-4 py-3">Tiket &amp; Toko</th>
-                            <th class="px-4 py-3">Kategori</th>
-                            <th class="px-4 py-3">Judul &amp; Deskripsi</th>
-                            <th class="px-4 py-3">Status</th>
-                            <th class="px-4 py-3">Waktu</th>
-                            <th class="px-4 py-3 text-right">Aksi</th>
+                            <th class="px-3 py-2.5">Tiket &amp; Toko</th>
+                            <th class="px-3 py-2.5">Kategori</th>
+                            <th class="px-3 py-2.5">Judul &amp; Deskripsi</th>
+                            <th class="px-3 py-2.5">Status</th>
+                            <th class="px-3 py-2.5">Waktu</th>
+                            <th class="px-3 py-2.5 text-right">Aksi</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200">
@@ -156,7 +162,11 @@
                                 $ticketPayload = [
                                     'id' => $ticket->id,
                                     'toko' => $ticket->tenant->nama_toko ?? 'Tenant #' . $ticket->tenant_id,
-                                    'pelapor' => ($ticket->user->name ?? 'User') . ' (' . ucfirst(str_replace('_', ' ', $ticket->user->role ?? '-')) . ')',
+                                    'pelapor' =>
+                                        ($ticket->user->name ?? 'User') .
+                                        ' (' .
+                                        ucfirst(str_replace('_', ' ', $ticket->user->role ?? '-')) .
+                                        ')',
                                     'kategori' => $ticket->kategori_label,
                                     'halaman' => $ticket->halaman,
                                     'judul' => $ticket->judul,
@@ -165,29 +175,34 @@
                                     'status' => $ticket->status,
                                     'status_label' => $ticket->status_label,
                                     'balasan_admin' => $ticket->balasan_admin ?? '',
-                                    'dibalas_pada' => $ticket->dibalas_pada ? $ticket->dibalas_pada->format('d M Y, H:i') . ' WIB' : null,
+                                    'dibalas_pada' => $ticket->dibalas_pada
+                                        ? $ticket->dibalas_pada->format('d M Y, H:i') . ' WIB'
+                                        : null,
                                     'created_at' => $ticket->created_at->format('d M Y, H:i') . ' WIB',
                                     'reply_url' => route('developer.bantuan.reply', $ticket->id),
                                 ];
                             @endphp
                             <tr class="hover:bg-gray-50/80 transition">
-                                <td class="px-4 py-3.5 align-top">
+                                <td class="px-3 py-2.5 align-top">
                                     <div class="font-semibold text-gray-900">
-                                        #{{ $ticket->id }} &bull; {{ $ticket->tenant->nama_toko ?? 'Tenant #' . $ticket->tenant_id }}
+                                        #{{ $ticket->id }} &bull;
+                                        {{ $ticket->tenant->nama_toko ?? 'Tenant #' . $ticket->tenant_id }}
                                     </div>
                                     <div class="mt-0.5 text-xs text-gray-500">
-                                        {{ $ticket->user->name ?? 'User' }} ({{ ucfirst(str_replace('_', ' ', $ticket->user->role ?? '-')) }})
+                                        {{ $ticket->user->name ?? 'User' }}
+                                        ({{ ucfirst(str_replace('_', ' ', $ticket->user->role ?? '-')) }})
                                     </div>
                                 </td>
-                                <td class="px-4 py-3.5 align-top">
-                                    <span class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium {{ $kategoriBadge }}">
+                                <td class="px-3 py-2.5 align-top">
+                                    <span
+                                        class="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium {{ $kategoriBadge }}">
                                         {{ $ticket->kategori_label }}
                                     </span>
                                     @if ($ticket->halaman)
                                         <div class="mt-1 text-xs text-gray-500">Menu: {{ $ticket->halaman }}</div>
                                     @endif
                                 </td>
-                                <td class="px-4 py-3.5 align-top max-w-md">
+                                <td class="px-3 py-2.5 align-top max-w-md">
                                     <div class="font-semibold text-gray-900">{{ $ticket->judul }}</div>
                                     <p class="mt-0.5 text-xs text-gray-600 line-clamp-2">{{ $ticket->deskripsi }}</p>
                                     <div class="mt-1.5 flex items-center gap-3">
@@ -199,23 +214,25 @@
                                             </a>
                                         @endif
                                         @if ($ticket->balasan_admin)
-                                            <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                                            <span
+                                                class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
                                                 <span class="material-symbols-outlined text-[15px]">check</span>
                                                 Sudah dibalas
                                             </span>
                                         @endif
                                     </div>
                                 </td>
-                                <td class="px-4 py-3.5 align-top whitespace-nowrap">
-                                    <span class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold {{ $statusBadge }}">
+                                <td class="px-3 py-2.5 align-top whitespace-nowrap">
+                                    <span
+                                        class="inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold {{ $statusBadge }}">
                                         {{ $ticket->status_label }}
                                     </span>
                                 </td>
-                                <td class="px-4 py-3.5 align-top whitespace-nowrap text-xs text-gray-500">
+                                <td class="px-3 py-2.5 align-top whitespace-nowrap text-xs text-gray-500">
                                     {{ $ticket->created_at->format('d M Y') }}<br>
                                     {{ $ticket->created_at->format('H:i') }} WIB
                                 </td>
-                                <td class="px-4 py-3.5 align-top whitespace-nowrap text-right">
+                                <td class="px-3 py-2.5 align-top whitespace-nowrap text-right">
                                     <div class="inline-flex items-center gap-1.5">
                                         <button type="button" @click='openDetail(@json($ticketPayload))'
                                             class="rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
@@ -226,7 +243,8 @@
                                             Balas
                                         </button>
                                         <form action="{{ route('developer.bantuan.destroy', $ticket->id) }}" method="POST"
-                                            onsubmit="return confirm('Hapus tiket #{{ $ticket->id }} secara permanen?')" class="inline">
+                                            onsubmit="return confirm('Hapus tiket #{{ $ticket->id }} secara permanen?')"
+                                            class="inline">
                                             @csrf
                                             @method('DELETE')
                                             <button type="submit"
@@ -239,9 +257,10 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="6" class="px-4 py-12 text-center">
+                                <td colspan="6" class="px-3 py-12 text-center">
                                     <p class="text-sm font-semibold text-gray-700">Belum ada laporan atau masukan</p>
-                                    <p class="mt-0.5 text-xs text-gray-500">Semua tiket dari toko akan tampil di tabel ini.</p>
+                                    <p class="mt-0.5 text-xs text-gray-500">Semua tiket dari toko akan tampil di tabel ini.
+                                    </p>
                                 </td>
                             </tr>
                         @endforelse
@@ -267,7 +286,11 @@
                         $ticketPayload = [
                             'id' => $ticket->id,
                             'toko' => $ticket->tenant->nama_toko ?? 'Tenant #' . $ticket->tenant_id,
-                            'pelapor' => ($ticket->user->name ?? 'User') . ' (' . ucfirst(str_replace('_', ' ', $ticket->user->role ?? '-')) . ')',
+                            'pelapor' =>
+                                ($ticket->user->name ?? 'User') .
+                                ' (' .
+                                ucfirst(str_replace('_', ' ', $ticket->user->role ?? '-')) .
+                                ')',
                             'kategori' => $ticket->kategori_label,
                             'halaman' => $ticket->halaman,
                             'judul' => $ticket->judul,
@@ -276,19 +299,23 @@
                             'status' => $ticket->status,
                             'status_label' => $ticket->status_label,
                             'balasan_admin' => $ticket->balasan_admin ?? '',
-                            'dibalas_pada' => $ticket->dibalas_pada ? $ticket->dibalas_pada->format('d M Y, H:i') . ' WIB' : null,
+                            'dibalas_pada' => $ticket->dibalas_pada
+                                ? $ticket->dibalas_pada->format('d M Y, H:i') . ' WIB'
+                                : null,
                             'created_at' => $ticket->created_at->format('d M Y, H:i') . ' WIB',
                             'reply_url' => route('developer.bantuan.reply', $ticket->id),
                         ];
                     @endphp
-                    <div class="p-4 space-y-2.5">
+                    <div class="p-3.5 space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
                             <div>
                                 <span class="text-xs font-bold text-gray-900">
-                                    #{{ $ticket->id }} &bull; {{ $ticket->tenant->nama_toko ?? 'Tenant #' . $ticket->tenant_id }}
+                                    #{{ $ticket->id }} &bull;
+                                    {{ $ticket->tenant->nama_toko ?? 'Tenant #' . $ticket->tenant_id }}
                                 </span>
                                 <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                                    <span class="rounded-md border px-2 py-0.5 text-[11px] font-medium {{ $kategoriBadge }}">
+                                    <span
+                                        class="rounded-md border px-2 py-0.5 text-[11px] font-medium {{ $kategoriBadge }}">
                                         {{ $ticket->kategori_label }}
                                     </span>
                                     @if ($ticket->halaman)
@@ -298,7 +325,8 @@
                                     @endif
                                 </div>
                             </div>
-                            <span class="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shrink-0 {{ $statusBadge }}">
+                            <span
+                                class="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shrink-0 {{ $statusBadge }}">
                                 {{ $ticket->status_label }}
                             </span>
                         </div>
@@ -343,7 +371,7 @@
 
             {{-- Pagination --}}
             @if ($tickets->hasPages())
-                <div class="px-4 py-3 border-t border-gray-200 bg-gray-50/50">
+                <div class="px-3 py-2.5 border-t border-gray-200 bg-gray-50/50">
                     {{ $tickets->links() }}
                 </div>
             @endif
@@ -455,7 +483,8 @@
 
                     <div class="rounded-xl bg-gray-50 p-3 text-xs">
                         <p class="font-bold text-gray-900" x-text="selectedTicket?.judul"></p>
-                        <p class="mt-0.5 text-gray-500" x-text="selectedTicket?.toko + ' • ' + selectedTicket?.pelapor"></p>
+                        <p class="mt-0.5 text-gray-500" x-text="selectedTicket?.toko + ' • ' + selectedTicket?.pelapor">
+                        </p>
                     </div>
 
                     <div>

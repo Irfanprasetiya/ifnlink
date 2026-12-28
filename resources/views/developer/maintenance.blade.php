@@ -3,7 +3,7 @@
 @section('title', 'Maintenance Mode | Omzetly.id')
 
 @section('container')
-    <div class="w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 min-h-screen">
+    <div class="relative w-full space-y-3">
 
         {{-- Header Page --}}
         <div

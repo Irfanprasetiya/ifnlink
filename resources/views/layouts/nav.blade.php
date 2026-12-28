@@ -1,7 +1,8 @@
 {{-- File: resources/views/layouts/nav.blade.php --}}
 <nav class="fixed top-0 z-50 w-full bg-blue-600 text-white border-b border-blue-700 shadow-md transition-all">
-    <div class="px-4 py-3 sm:px-6 lg:px-8">
-        <div class="flex items-center justify-between gap-4">
+    <div class="px-3 sm:px-4 h-14 flex items-center">
+        <div class="flex items-center justify-between gap-4 w-full">
+
 
             {{-- Kiri: Tombol Sidebar & Branding --}}
             <div class="flex items-center justify-start rtl:justify-end gap-3 sm:gap-4 min-w-0">

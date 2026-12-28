@@ -1,6 +1,6 @@
 <?php
 
-namespace App\View\Components\icons;
+namespace App\View\Components\Icons;
 
 use App\Models\Cabang;
 use Closure;
