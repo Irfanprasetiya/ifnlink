@@ -72,7 +72,7 @@
                 <a href="/" class="inline-flex items-center justify-center w-full gap-3 mb-6 group">
                     <div
                         class="h-11 w-11 rounded-xl overflow-hidden border border-slate-300 bg-white flex items-center justify-center shrink-0 transition group-hover:scale-105">
-                        <img src="{{ asset('assets/images/logo/omzetly.jpg') }}" alt="Omzetly.id"
+                        <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Omzetly.id"
                             class="h-full w-full object-contain">
                     </div>
                     <span class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950">
