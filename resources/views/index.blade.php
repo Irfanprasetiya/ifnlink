@@ -4,29 +4,30 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Omzetly.id — Pembukuan Kas &amp; Transaksi Agen BRILink / PPOB</title>
+    <title>Omzetly.id — Pembukuan Kas, Mutasi &amp; Laba Agen BRILink</title>
     <meta name="description"
-        content="Aplikasi pembukuan khusus agen BRILink, konter pulsa, dan PPOB. Catat mutasi rekening, hitung laba bersih otomatis, dan pantau kas cabang dari HP." />
+        content="Aplikasi pembukuan agen BRILink, konter pulsa, dan PPOB. Catat mutasi rekening, uang laci kasir, potongan admin bank, dan laba bersih multi-cabang otomatis." />
     <meta name="google-site-verification" content="BEdzi2zW-7tUjaCJNDfToBYMbPc2lxiUWRskPdnmXQc" />
-    <meta name="robots" content="index, follow" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <link rel="canonical" href="https://omzetly.id/" />
 
     <!-- Open Graph (WhatsApp / LinkedIn / Facebook) -->
     <meta property="og:locale" content="id_ID" />
     <meta property="og:site_name" content="Omzetly.id" />
-    <meta property="og:title" content="Omzetly.id — Aplikasi Pembukuan Agen BRILink &amp; PPOB" />
+    <meta property="og:title" content="Omzetly.id — Pembukuan Kas &amp; Laba Agen BRILink" />
     <meta property="og:description"
-        content="Platform pencatatan transaksi dan laporan laba rugi real-time untuk agen BRILink, konter pulsa, dan PPOB." />
+        content="Catat mutasi rekening, uang laci kasir, potongan admin, dan laba bersih per cabang secara real-time." />
     <meta property="og:url" content="https://omzetly.id/" />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="{{ asset('assets/images/dashAdmin.png') }}" />
+    <meta property="og:image" content="https://omzetly.id/assets/images/dashAdmin.png" />
+    <meta property="og:image:alt" content="Dashboard pemilik pembukuan agen BRILink Omzetly.id" />
 
     <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Omzetly.id — Aplikasi Pembukuan Agen BRILink &amp; PPOB" />
+    <meta name="twitter:title" content="Omzetly.id — Pembukuan Kas &amp; Laba Agen BRILink" />
     <meta name="twitter:description"
-        content="Catat mutasi rekening, hitung laba bersih otomatis, dan pantau kas cabang dari HP." />
-    <meta name="twitter:image" content="{{ asset('assets/images/dashAdmin.png') }}" />
+        content="Catat mutasi rekening, uang laci kasir, dan laba bersih cabang otomatis dari HP maupun laptop." />
+    <meta name="twitter:image" content="https://omzetly.id/assets/images/dashAdmin.png" />
 
     <link rel="icon" href="{{ asset('assets/images/logo/omzetly.png') }}" type="image/png" />
     <link rel="apple-touch-icon" href="{{ asset('assets/images/logo/omzetly.png') }}" />
@@ -41,12 +42,19 @@
       "@@type": "SoftwareApplication",
       "name": "Omzetly.id",
       "url": "https://omzetly.id/",
+      "inLanguage": "id-ID",
       "applicationCategory": "BusinessApplication",
       "operatingSystem": "Web",
-      "description": "Aplikasi pembukuan SaaS untuk pencatatan transaksi, mutasi rekening, dan laporan laba rugi agen BRILink, konter pulsa, dan PPOB."
+      "image": "https://omzetly.id/assets/images/dashAdmin.png",
+      "description": "Aplikasi pembukuan SaaS untuk pencatatan transaksi, mutasi rekening, rekonsiliasi laci kasir, dan laporan laba rugi agen BRILink, konter pulsa, dan PPOB.",
+      "offers": {
+        "@@type": "Offer",
+        "price": "0",
+        "priceCurrency": "IDR",
+        "description": "Uji coba gratis 14 hari"
+      }
     }
     </script>
-
 
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
@@ -147,7 +155,7 @@
             <a href="#beranda" class="flex items-center gap-2.5 group">
                 <div
                     class="h-10 w-10 md:h-12 md:w-12 rounded-xl overflow-hidden border border-slate-200/80 transition group-hover:scale-105 flex items-center justify-center bg-white">
-                    <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Omzetly"
+                    <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Logo Omzetly.id"
                         class="h-full w-full object-contain">
                 </div>
                 <span class="text-xl md:text-2xl font-extrabold tracking-tight text-slate-900">Omzetly<span
@@ -155,7 +163,8 @@
             </a>
 
             <!-- Menu Desktop -->
-            <nav class="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex lg:gap-8">
+            <nav aria-label="Navigasi utama"
+                class="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex lg:gap-8">
                 <a href="#beranda" class="hover:text-blue-600 transition">Beranda</a>
                 <a href="#tampilan" class="hover:text-blue-600 transition">Tampilan</a>
                 <a href="#fitur" class="hover:text-blue-600 transition">Fitur</a>
@@ -216,10 +225,12 @@
             </div>
 
             <!-- Mobile Menu Toggle -->
-            <button id="menuBtn"
+            <button id="menuBtn" type="button" aria-label="Buka menu navigasi" aria-expanded="false"
+                aria-controls="mobileMenu"
                 class="rounded-xl border border-slate-200 bg-white p-2.5 text-slate-700 focus:outline-none md:hidden">
                 <svg id="icon-menu" class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M4 6h16M4 12h16M4 18h16">
                     </path>
                 </svg>
                 <svg id="icon-close" class="w-6 h-6 hidden" fill="none" stroke="currentColor"
@@ -311,14 +322,13 @@
                 <div class="lg:col-span-7">
                     <h1
                         class="max-w-3xl text-3xl sm:text-4xl md:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight text-slate-950 leading-[1.15]">
-                        Pembukuan Kas &amp; Mutasi Rekening <span class="text-blue-600">Agen BRILink</span>
+                        Pembukuan Kas &amp; Mutasi <span class="text-blue-600">Agen BRILink</span> Tanpa Selisih
                     </h1>
 
                     <p
                         class="mt-5 sm:mt-6 max-w-2xl text-sm sm:text-base leading-relaxed sm:leading-8 text-slate-600 md:text-lg">
-                        Catat transfer, tarik tunai, top up e-wallet, dan penjualan pulsa dalam satu tempat. Saldo
-                        rekening, uang laci kasir, potongan admin bank, hingga laba bersih per cabang langsung
-                        terhitung otomatis.
+                        Catat transfer, tarik tunai, top up e-wallet, dan pulsa dalam satu alur. Saldo rekening, uang
+                        laci kasir, potongan admin bank, hingga laba bersih tiap shift langsung terekap otomatis.
                     </p>
 
                     <div class="mt-8 sm:mt-10 flex flex-col items-stretch gap-3 sm:gap-4 sm:flex-row sm:items-center">
@@ -333,8 +343,8 @@
                     </div>
 
                     <p class="mt-6 text-xs font-medium leading-relaxed text-slate-500 md:text-sm">
-                        Tanpa kartu kredit &nbsp;·&nbsp; Bisa dibuka di HP maupun laptop &nbsp;·&nbsp; Laporan tiap
-                        cabang terpisah
+                        Tanpa kartu kredit &nbsp;·&nbsp; Buka dari HP atau laptop &nbsp;·&nbsp; Laporan tiap cabang
+                        terpisah
                     </p>
                 </div>
 
@@ -345,7 +355,7 @@
                             <div class="flex items-center gap-3">
                                 <div
                                     class="w-10 h-10 rounded-xl bg-white grid place-items-center overflow-hidden border border-slate-200/80">
-                                    <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Omzetly"
+                                    <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Logo Omzetly.id"
                                         class="h-full w-full object-contain">
                                 </div>
                                 <div>
@@ -382,7 +392,7 @@
                         <div
                             class="mt-6 flex items-center justify-between border-t border-slate-100 pt-4 text-xs font-medium text-slate-500">
                             <span>Uang tunai laci: Rp 12.450.000</span>
-                            <span class="text-emerald-600 font-bold">Selisih Rp 0</span>
+                            <span class="text-emerald-600 font-bold">Tutup buku: Selisih Rp 0</span>
                         </div>
                     </div>
                 </div>
@@ -471,13 +481,13 @@
                 </button>
             </div>
 
-            <!-- Kontainer Gambar (Tanpa Blur/Glow) -->
+            <!-- Kontainer Gambar -->
             <div class="mx-auto mt-6 md:mt-8 max-w-6xl">
                 <!-- 1. Screenshot Dashboard Admin -->
                 <div
                     class="tab-panel block overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-soft md:p-3">
                     <img id="img-admin" src="{{ asset('assets/images/dashAdmin.png') }}"
-                        alt="Tampilan Dashboard Admin Omzetly"
+                        alt="Tampilan Dashboard Pemilik Omzetly.id"
                         class="tab-img aspect-[16/10] w-full rounded-xl bg-slate-50 object-contain object-top">
                 </div>
 
@@ -485,7 +495,7 @@
                 <div
                     class="tab-panel hidden overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-soft md:p-3">
                     <img id="img-user" src="{{ asset('assets/images/dashUser.png') }}"
-                        alt="Tampilan Dashboard User Omzetly"
+                        alt="Tampilan Layar Kasir Omzetly.id"
                         class="tab-img aspect-[16/10] w-full rounded-xl bg-slate-50 object-contain object-top">
                 </div>
 
@@ -493,7 +503,7 @@
                 <div
                     class="tab-panel hidden overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-soft md:p-3">
                     <img id="img-laba" src="{{ asset('assets/images/labarugi.png') }}"
-                        alt="Tampilan Laporan Laba Rugi Omzetly"
+                        alt="Tampilan Laporan Laba Rugi Omzetly.id"
                         class="tab-img aspect-[16/10] w-full rounded-xl bg-slate-50 object-contain object-top">
                 </div>
 
@@ -501,7 +511,7 @@
                 <div
                     class="tab-panel hidden overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-soft md:p-3">
                     <img id="img-transaksi" src="{{ asset('assets/images/trxser.png') }}"
-                        alt="Tampilan Input Transaksi Omzetly"
+                        alt="Tampilan Input Transaksi Omzetly.id"
                         class="tab-img aspect-[16/10] w-full rounded-xl bg-slate-50 object-contain object-top">
                 </div>
             </div>
@@ -513,10 +523,10 @@
         <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
             <div class="mx-auto mb-12 max-w-2xl text-center md:mb-16">
                 <h2 class="text-3xl font-extrabold tracking-tight text-slate-900 md:text-4xl lg:text-5xl">
-                    Dibuat untuk Kebutuhan Harian Konter
+                    Dirancang untuk Operasional Harian Konter
                 </h2>
                 <p class="mx-auto mt-4 max-w-xl text-base leading-relaxed md:leading-8 text-slate-600 md:text-lg">
-                    Mencatat alur keluar-masuk saldo bank dan uang tunai laci sesuai kebiasaan transaksi di lapangan.
+                    Kontrol cabang, akurasi potongan fee, dan rekonsiliasi tutup shift dalam satu aplikasi web.
                 </p>
             </div>
 
@@ -533,8 +543,8 @@
                         <h3 class="mt-5 text-2xl font-bold leading-tight text-slate-900 md:text-3xl">Pantau Semua
                             Cabang dari Satu Akun</h3>
                         <p class="mt-4 max-w-lg text-sm sm:text-base leading-relaxed sm:leading-8 text-slate-600">
-                            Setiap cabang memiliki pembukuan kas dan saldo rekening terpisah. Pemilik bisa memantau
-                            laporan per cabang maupun rekap gabungan seluruh outlet kapan saja.</p>
+                            Setiap cabang memiliki pembukuan kas dan saldo rekening terpisah. Pemilik bisa mengecek
+                            performa per outlet maupun rekap gabungan kapan saja tanpa menunggu laporan chat.</p>
                     </div>
                     <div
                         class="mt-8 flex flex-wrap items-center gap-4 sm:gap-6 border-t border-slate-200 pt-6 text-sm font-semibold text-slate-700">
@@ -552,10 +562,10 @@
                         <div
                             class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-5 md:mb-6 font-bold text-2xl">
                             ⚡</div>
-                        <h3 class="text-xl font-bold text-slate-900 md:text-2xl">Hitung Laba Otomatis</h3>
-                        <p class="mt-3 md:mt-4 text-sm sm:text-base leading-relaxed sm:leading-8 text-slate-600">Biaya
-                            admin bank langsung dipotong dari biaya jasa pelanggan, sehingga keuntungan bersih tiap
-                            transaksi langsung terlihat.</p>
+                        <h3 class="text-xl font-bold text-slate-900 md:text-2xl">Pisahkan Modal &amp; Fee</h3>
+                        <p class="mt-3 md:mt-4 text-sm sm:text-base leading-relaxed sm:leading-8 text-slate-600">
+                            Potongan admin bank langsung dihitung terpisah dari biaya jasa pelanggan, sehingga angka
+                            keuntungan bersih tidak tercampur dengan uang modal.</p>
                     </div>
                 </div>
 
@@ -566,10 +576,10 @@
                         <div
                             class="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mb-5 md:mb-6 font-bold text-2xl">
                             📊</div>
-                        <h3 class="text-xl font-bold text-slate-900 md:text-2xl">Cek Saldo Bank &amp; Laci</h3>
+                        <h3 class="text-xl font-bold text-slate-900 md:text-2xl">Tutup Shift Lebih Cepat</h3>
                         <p class="mt-3 md:mt-4 text-sm sm:text-base leading-relaxed sm:leading-8 text-slate-600">
-                            Cocokkan
-                            saldo awal, mutasi masuk-keluar, dan sisa uang tunai saat tutup shift malam tanpa selisih.
+                            Cocokkan saldo awal, mutasi harian, dan uang tunai fisik di laci saat pergantian shift
+                            atau tutup toko malam hari.
                         </p>
                     </div>
                 </div>
@@ -633,8 +643,7 @@
                     <h3 class="text-lg sm:text-xl font-bold text-slate-900">Catat Transaksi Pelanggan</h3>
                     <p class="mt-3 text-slate-600 text-sm sm:text-base leading-relaxed">
                         Pilih jenis layanan (transfer, tarik tunai, top up, atau PPOB), masukkan nominal dan biaya
-                        admin.
-                        Saldo bank dan kas laci otomatis bertambah atau berkurang.
+                        admin. Saldo bank dan kas laci otomatis menyesuaikan.
                     </p>
                 </div>
 
@@ -646,8 +655,8 @@
                     </div>
                     <h3 class="text-lg sm:text-xl font-bold text-slate-900">Cek Selisih &amp; Unduh Laporan</h3>
                     <p class="mt-3 text-slate-600 text-sm sm:text-base leading-relaxed">
-                        Saat tutup malam, bandingkan total kas laci dengan fisik uang di meja. Rekap laba bersih harian
-                        dan bulanan langsung siap diunduh ke PDF atau Excel.
+                        Saat tutup malam, bandingkan total kas sistem dengan fisik uang di laci. Rekap laba bersih
+                        harian dan bulanan siap diunduh ke PDF atau Excel.
                     </p>
                 </div>
             </div>
@@ -664,7 +673,7 @@
                     </h2>
                     <p class="mt-5 text-sm sm:text-base leading-relaxed md:leading-8 text-slate-600 md:text-lg">
                         Mencocokkan coretan buku kasir dengan mutasi m-banking sering memakan waktu dan rawan salah
-                        hitung. Dengan Omzetly, setiap transaksi langsung tercatat rapi begitu selesai diproses.
+                        hitung. Dengan Omzetly.id, setiap transaksi langsung tercatat rapi begitu selesai diproses.
                     </p>
                     <div class="mt-8 space-y-4 sm:space-y-5">
                         <div class="flex items-start gap-4">
@@ -677,7 +686,7 @@
                             <span
                                 class="w-6 h-6 shrink-0 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center text-xs font-bold mt-1">✓</span>
                             <span class="font-semibold text-slate-800 text-sm sm:text-base">Pemilik bisa mengecek omzet
-                                dan sisa modal tanpa harus menunggu laporan akhir hari.</span>
+                                dan sisa modal langsung tanpa menunggu rekap akhir hari.</span>
                         </div>
                     </div>
                 </div>
@@ -685,7 +694,7 @@
                 <!-- Ilustrasi Mutasi Riil -->
                 <div class="rounded-3xl border border-slate-200 bg-slate-50 p-6 md:p-8">
                     <div class="mb-5 flex items-center justify-between border-b border-slate-200 pb-3">
-                        <span class="text-sm font-bold text-slate-900">Mutasi Transaksi Cabang</span>
+                        <span class="text-sm font-bold text-slate-900">Contoh Mutasi Transaksi Cabang</span>
                         <span class="text-xs font-semibold text-slate-500">Otomatis Potong Admin</span>
                     </div>
                     <div class="space-y-3 sm:space-y-3.5">
@@ -854,9 +863,8 @@
                             class="text-blue-600 font-mono group-open:rotate-45 transition-transform text-xl ml-4 shrink-0">+</span>
                     </summary>
                     <p class="mt-4 text-sm sm:text-base text-slate-600 leading-relaxed">Ya. Setiap akun usaha dan
-                        cabang
-                        memiliki ruang data terpisah sehingga tidak bisa dilihat pemilik lain. Anda juga bisa membatasi
-                        menu apa saja yang boleh dibuka oleh kasir.</p>
+                        cabang memiliki ruang data terpisah sehingga tidak bisa dilihat pemilik lain. Anda juga bisa
+                        membatasi menu apa saja yang boleh dibuka oleh kasir.</p>
                 </details>
                 <details
                     class="group rounded-2xl border border-slate-200 bg-slate-50 p-6 transition-colors open:border-blue-300 open:bg-white md:p-7">
@@ -895,7 +903,7 @@
                     <div class="flex items-center gap-2.5">
                         <div
                             class="h-10 w-10 md:h-12 md:w-12 rounded-xl overflow-hidden bg-white flex items-center justify-center">
-                            <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Omzetly"
+                            <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Logo Omzetly.id"
                                 class="h-full w-full object-contain">
                         </div>
                         <span class="font-extrabold text-white text-xl md:text-2xl tracking-tight">Omzetly<span
@@ -910,9 +918,9 @@
                 <!-- Sisi Kanan: Menu Kolom -->
                 <div class="md:col-span-7 lg:col-span-6 grid grid-cols-2 sm:grid-cols-3 gap-8">
                     <div>
-                        <h4
+                        <h3
                             class="text-[11px] md:text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 md:mb-5">
-                            Navigasi</h4>
+                            Navigasi</h3>
                         <ul class="space-y-3 md:space-y-3.5 text-sm md:text-base font-medium text-slate-300">
                             <li><a href="#beranda" class="hover:text-blue-400 transition">Beranda</a></li>
                             <li><a href="#tampilan" class="hover:text-blue-400 transition">Tampilan</a></li>
@@ -921,9 +929,9 @@
                         </ul>
                     </div>
                     <div>
-                        <h4
+                        <h3
                             class="text-[11px] md:text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 md:mb-5">
-                            Akun</h4>
+                            Akun</h3>
                         <ul class="space-y-3 md:space-y-3.5 text-sm md:text-base font-medium text-slate-300">
                             <li><a href="{{ route('login') }}" class="hover:text-blue-400 transition">Masuk</a>
                             </li>
@@ -933,9 +941,9 @@
                         </ul>
                     </div>
                     <div>
-                        <h4
+                        <h3
                             class="text-[11px] md:text-xs font-bold uppercase tracking-widest text-slate-500 mb-4 md:mb-5">
-                            Ketentuan</h4>
+                            Ketentuan</h3>
                         <ul class="space-y-3 md:space-y-3.5 text-sm md:text-base font-medium text-slate-300">
                             <li><a href="{{ route('kebijakan-privasi') }}"
                                     class="hover:text-blue-400 transition">Kebijakan Privasi</a></li>
@@ -999,17 +1007,23 @@
         const mobileLinks = mobileMenu.querySelectorAll('a');
 
         function toggleMenu() {
-            mobileMenu.classList.toggle('hidden');
+            const isHidden = mobileMenu.classList.toggle('hidden');
             iconMenu.classList.toggle('hidden');
             iconClose.classList.toggle('hidden');
+            menuBtn.setAttribute('aria-expanded', String(!isHidden));
         }
 
         menuBtn.addEventListener('click', toggleMenu);
 
         mobileLinks.forEach(link => {
-            link.addEventListener('click', toggleMenu);
+            link.addEventListener('click', () => {
+                if (!mobileMenu.classList.contains('hidden')) {
+                    toggleMenu();
+                }
+            });
         });
     </script>
 </body>
+
 
 </html>
