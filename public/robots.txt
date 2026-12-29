@@ -2,5 +2,10 @@ User-agent: *
 Allow: /
 Disallow: /dashboard
 Disallow: /admin
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /password
 
 Sitemap: https://omzetly.id/sitemap.xml
