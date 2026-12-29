@@ -58,7 +58,7 @@
         <div
             class="hidden lg:flex lg:w-5/12 xl:w-1/2 lg:h-full lg:overflow-hidden items-center justify-center bg-slate-50 border-r border-slate-200 p-6 xl:p-10 select-none">
             <div class="w-full h-full max-w-xl rounded-2xl overflow-hidden border border-slate-200 bg-slate-900 shadow-sm">
-                <img src="{{ asset('assets/images/hero/banner-login.png') }}" alt="Banner Omzetly.id"
+                <img src="{{ asset('assets/images/hero/banner-login.jpg') }}" alt="Banner Omzetly.id"
                     class="w-full h-full object-cover object-center block">
             </div>
         </div>
@@ -72,7 +72,7 @@
                 <a href="/" class="inline-flex items-center justify-center w-full gap-3 mb-6 group">
                     <div
                         class="h-11 w-11 rounded-xl overflow-hidden border border-slate-300 bg-white flex items-center justify-center shrink-0 transition group-hover:scale-105">
-                        <img src="{{ asset('assets/images/logo/omzetly.png') }}" alt="Omzetly.id"
+                        <img src="{{ asset('assets/images/logo/omzetly.jpg') }}" alt="Omzetly.id"
                             class="h-full w-full object-contain">
                     </div>
                     <span class="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-950">
@@ -177,7 +177,8 @@
                                 </label>
                                 <input type="text" name="nama_pemilik" id="nama_pemilik"
                                     value="{{ old('nama_pemilik') }}" required @input="hasErrors = false"
-                                    class="w-full px-4 py-3 rounded-xl border-[1.5px] border-slate-400 bg-white text-slate-950 text-base font-medium transition focus:outline-none focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600" placeholder="Nama Pemilik">
+                                    class="w-full px-4 py-3 rounded-xl border-[1.5px] border-slate-400 bg-white text-slate-950 text-base font-medium transition focus:outline-none focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600"
+                                    placeholder="Nama Pemilik">
                                 <x-input-error :messages="$errors->get('nama_pemilik')" class="mt-1.5 text-sm font-medium text-red-600" />
                             </div>
                         </div>
@@ -216,7 +217,8 @@
                             </label>
                             <input type="text" name="username" id="username" value="{{ old('username') }}" required
                                 autocomplete="username" @input="hasErrors = false"
-                                class="w-full px-4 py-3 rounded-xl border-[1.5px] border-slate-400 bg-white text-slate-950 text-base font-medium transition focus:outline-none focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600" placeholder="Username">
+                                class="w-full px-4 py-3 rounded-xl border-[1.5px] border-slate-400 bg-white text-slate-950 text-base font-medium transition focus:outline-none focus:ring-4 focus:ring-blue-600/15 focus:border-blue-600"
+                                placeholder="Username">
                             <x-input-error :messages="$errors->get('username')" class="mt-1.5 text-sm font-medium text-red-600" />
                         </div>
 
